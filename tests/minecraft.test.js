@@ -15,11 +15,13 @@ if (classpath) {
   const cases = [
     ...worlds,
     { ...defaults, name: 'Crystal field', plant: 'none', formation: 'arches' },
+    { ...defaults, name: 'Hoodoo country', rock: 'sandstone', formation: 'hoodoos' },
+    { ...defaults, name: 'Tilted beds', rock: 'sandstone', formation: 'flatirons', ocean: 'dry' },
     { ...defaults, name: 'Barren', growth: 'off', creatures: 'none', ocean: 'dry' },
   ]
   for (const world of cases) {
     test('Minecraft loads and places features in ' + world.name, () => {
-      const { rock, glass, formation, plant, ocean, growth } = world
+      const { rock, glass, formation, plant, ocean, growth, relief = 'classic' } = world
       const dir = 'packs'
       mkdirSync(cwd + dir, { recursive: true })
       writeFileSync(cwd + dir + '/world.zip', makePlanet(world))
@@ -36,6 +38,7 @@ if (classpath) {
           formation,
           growth === 'off' ? 'off' : plant,
           ocean,
+          relief,
         ],
         { cwd, stdio: 'inherit' },
       )

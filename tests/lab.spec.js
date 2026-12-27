@@ -71,6 +71,103 @@ async function exported(page) {
   return result
 }
 
+test('combine landscape relief and formation variants, inspect overhead and export', async ({ page, context }) => {
+  await context.setOffline(true)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(pathToFileURL('docs/index.html').href)
+  const field = page.getByRole('link', { name: 'In Minecraft' })
+  await expect(field).toHaveAttribute('href', 'https://whimc.github.io/exoplanet-datapack-creator/field/')
+  await expect(field).toHaveAttribute('rel', 'noopener')
+  await expect(field).toHaveAttribute('target', '_blank')
+  await click(page, 'How to use')
+  const fieldUrl = await field.getAttribute('href')
+  await expect(page.getByRole('link', { name: 'Minecraft gallery' })).toHaveAttribute('href', fieldUrl)
+  await click(page, 'Close')
+
+  // Worlds saved before the landscape selector retain the original relief.
+  const original = { ...worlds[0] }
+  delete original.relief
+  await page.evaluate((w) => localStorage.setItem('planet.lab', JSON.stringify(w)), original)
+  await page.reload()
+  await expect(button(page, 'Natural relief')).toHaveAttribute('aria-pressed', 'true')
+  await click(page, 'Ember Dunes')
+  await expect(button(page, 'Book cliffs')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, 'Arches')).toHaveAttribute('aria-pressed', 'true')
+  const canvas = page.locator('canvas')
+  const view = async () => {
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    return canvas.evaluate((c) => c.toDataURL('image/jpeg', 0.3))
+  }
+  const angled = await view()
+  await click(page, 'Overhead view')
+  await expect.poll(async () => angled !== (await view())).toBe(true)
+  await canvas.press('ArrowDown')
+  await expect.poll(async () => angled === (await view())).toBe(true)
+  await canvas.press('ArrowUp')
+  await expect(button(page, 'Overhead view')).toHaveAttribute('aria-pressed', 'true')
+  const overhead = await view()
+  await click(page, 'Branching gullies')
+  await expect.poll(async () => overhead !== (await view())).toBe(true)
+  await expect(button(page, 'Arches')).toHaveAttribute('aria-pressed', 'true')
+  const template = worlds.find((w) => w.name === 'Ember Dunes')
+  for (const label of ['Hoodoos', 'Flatirons']) {
+    const before = await view()
+    await click(page, label)
+    await expect.poll(async () => before !== (await view())).toBe(true)
+    await expect(button(page, 'Branching gullies')).toHaveAttribute('aria-pressed', 'true')
+    await page.getByLabel('Formation frequency').selectOption('frequent')
+    const expected = { ...template, relief: 'gullies', formation: label.toLowerCase(), frequency: 'frequent' }
+    expect(unzipSync(await exported(page))).toEqual(unzipSync(makePlanet(expected)))
+  }
+  await page.reload()
+  await expect(button(page, 'Branching gullies')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, 'Flatirons')).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('inspect four shapes on a phone without changing the exported settings', async ({ page, context }) => {
+  await context.setOffline(true)
+  await page.setViewportSize({ width: 320, height: 600 })
+  await page.goto(pathToFileURL('docs/index.html').href)
+  await click(page, 'Ember Dunes')
+  for (const name of ['Arches', 'Hoodoos', 'Flatirons']) {
+    await click(page, name)
+    const settings = () => page.evaluate(() => localStorage.getItem('planet.lab'))
+    const before = await settings()
+    await click(page, 'Inspect shapes')
+    const dialog = page.getByRole('dialog', { name })
+    const canvas = dialog.locator('canvas')
+    const view = () => canvas.evaluate((c) => c.toDataURL('image/jpeg', 0.3))
+    await expect(dialog).toBeVisible()
+    expect(await dialog.evaluate((d) => d.scrollWidth)).toBeLessThan(320)
+    const shapes = new Set()
+    for (let i = 1; i <= 4; i++) {
+      await click(page, 'Shape ' + i)
+      await expect(dialog).toContainText('Shape ' + i + ' of 4')
+      shapes.add(await view())
+    }
+    expect(shapes.size).toBe(4)
+    const original = await view()
+    await canvas.press('ArrowRight')
+    expect(await view()).not.toBe(original)
+    await page.keyboard.press('Escape')
+    await expect(button(page, 'Inspect shapes')).toBeFocused()
+    expect(await settings()).toEqual(before)
+  }
+})
+
+test('the hosted Lab links to the gallery beside it', async ({ page }) => {
+  const url = 'https://lab.example/exoplanet-datapack-creator/'
+  await page.route('**/*', (route) =>
+    route.request().url() === url
+      ? route.fulfill({ path: 'docs/index.html', contentType: 'text/html' })
+      : route.abort(),
+  )
+  await page.goto(url)
+  const gallery = page.getByRole('link', { name: 'In Minecraft' })
+  await expect(gallery).toHaveAttribute('href', './field/index.html')
+  await expect(gallery).toHaveJSProperty('href', url + 'field/index.html')
+})
+
 test('all eight template buttons export the matching world while offline', async ({ page, context }) => {
   await context.setOffline(true)
   await page.goto(pathToFileURL('docs/index.html').href)

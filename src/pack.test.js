@@ -4,7 +4,7 @@ import { strFromU8, unzipSync } from 'fflate'
 import { defaults, makePlanet, worlds } from './pack.js'
 
 import { buildPlanet, sampleBlocks } from './landscape.js'
-import { flora, formations, frequencies, specimen } from './ecology.js'
+import { flora, formations, frequencies, specimen, variantCount } from './ecology.js'
 
 function open(options) {
   const zip = unzipSync(makePlanet(options))
@@ -77,7 +77,10 @@ const folder = 'data/glass_tide/worldgen/'
 test('each starting world exports its own landforms, canopy and environment', () => {
   assert.equal(worlds.length, 8)
   assert.deepEqual(new Set(worlds.map((w) => w.plant)), new Set(Object.keys(flora)))
-  assert.deepEqual(new Set(worlds.map((w) => w.formation)), new Set(Object.keys(formations)))
+  // Two additional outcrops are available as edits to any template.
+  const startingForms = new Set(worlds.map((w) => w.formation))
+  assert.equal(startingForms.size, worlds.length)
+  assert.deepEqual(new Set([...startingForms, 'hoodoos', 'flatirons']), new Set(Object.keys(formations)))
   const worldsSeen = new Set()
   for (const world of worlds) {
     const files = open(world)
@@ -90,7 +93,11 @@ test('each starting world exports its own landforms, canopy and environment', ()
     const goats = ['mixed', 'wildlife'].includes(world.creatures)
     assert.equal(
       Object.keys(files).length,
-      5 + ids.length * 2 + Number(goats) + Number(world.ocean !== 'water') + (world.cycle === 'normal' ? 0 : 2),
+      5 +
+        ids.length * 2 +
+        Number(goats) +
+        (world.relief === 'classic' ? Number(world.ocean !== 'water') : 2) +
+        (world.cycle === 'normal' ? 0 : 2),
     )
     const rocks = files['data/minecraft/tags/block/goats_spawnable_on.json']
     assert.equal(Boolean(rocks), goats)
@@ -139,11 +146,11 @@ test('all displayed specimens have a painted sprite and connected blocks within 
   for (const type of [...Object.keys(formations), ...Object.keys(flora)]) {
     const sprite = sampleBlocks(type, 'basalt', 'cyan')
     assert.equal(sprite.filter(Boolean).length, specimen(type).length)
-    for (const variant of [0, 1]) {
+    for (let variant = 0; variant < variantCount(type); variant++) {
       const shape = specimen(type, variant)
       const keys = new Set(shape.map(({ x, y, z }) => [x, y, z].join(',')))
       for (const { x, y, z } of shape) {
-        assert.ok(Math.abs(x) <= 6 && Math.abs(z) <= 6 && y >= 0 && y <= 16)
+        assert.ok(Math.abs(x) <= 7 && Math.abs(z) <= 7 && y >= 0 && y <= 16)
       }
       const root = shape.find((s) => s.y === 0)
       const stack = [[root.x, root.y, root.z]]
@@ -164,7 +171,7 @@ test('the compiled feature columns reproduce the same shapes as the preview on l
     if (type === 'natural' || type === 'sun_lens') continue
     const files = open(type in formations ? { formation: type } : { plant: type })
     const variants = files[folder + 'feature/' + type + '.json'].features
-    assert.equal(variants.length, 2)
+    assert.equal(variants.length, variantCount(type))
     for (const [variant, { feature, placement }] of variants.entries()) {
       assert.equal(placement[0].predicate.type, 'minecraft:volume_match')
       const cells = new Map()

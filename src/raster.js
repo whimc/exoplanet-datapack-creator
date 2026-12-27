@@ -50,7 +50,7 @@ function shade(c, n) {
 
 // Horizontal spans have shared, rounded boundaries to keep voxel faces
 // watertight at every rotation, including on high-DPI screens.
-export function paint(canvas, cells, angle) {
+export function paint(canvas, cells, angle, { elevation = 0.45, span = N } = {}) {
   const W = canvas.width,
     height = canvas.height
   const ctx = canvas.getContext('2d')
@@ -60,8 +60,7 @@ export function paint(canvas, cells, angle) {
     b = Math.sin(angle)
   const sx = b < 0 ? -1 : 1,
     sz = a < 0 ? -1 : 1
-  const elevation = 0.45,
-    up = Math.sqrt(1 - elevation ** 2)
+  const up = Math.sqrt(1 - elevation ** 2)
   const mx = sx > 0 ? 2 : 8,
     mz = sz > 0 ? 4 : 16
   const lightX = sx > 0 ? 0.68 : 0.9,
@@ -72,8 +71,8 @@ export function paint(canvas, cells, angle) {
     top = Math.min(top, c.depth * elevation - (c.y + 1) * up)
   }
   cells.sort((p, q) => p.depth - q.depth || p.y - q.y)
-  const base = N * 0.5 * (Math.abs(a) + Math.abs(b)) * elevation
-  const scale = Math.min(W / (N * 1.43), height / (base - top + 2))
+  const base = span * 0.5 * (Math.abs(a) + Math.abs(b)) * elevation
+  const scale = Math.min(W / (span * 1.43), height / (base - top + 2))
   const mid = (height - (base + top) * scale) * 0.5
   const ax = scale * a * sx,
     ay = scale * b * sx * elevation

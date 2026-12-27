@@ -1,3 +1,4 @@
+import { writeGuide } from './field.mjs'
 import { credits } from './notices.mjs'
 import { build } from 'vite'
 import { writeFileSync } from 'node:fs'
@@ -22,3 +23,5 @@ writeFileSync(
 <title>Exoplanet Lab</title><style>${css.source}</style></head>
 <body><div id="root"></div><script type="module">${script.code.replace(/<\/script/gi, '<\\/script')}</script>${credits}</body></html>`,
 )
+
+writeGuide()

@@ -1,10 +1,20 @@
+import { outcrops } from './outcrops.js'
+
 // The editor and the datapack compiler consume the same block coordinates.
 // Shapes use relative (x,y,z) offsets from the first air block above ground.
 export const formations = {
-  natural: ['Natural', 'The rock follows the contours of the Overworld, leaving the terrain open.'],
+  natural: ['Natural', 'Leave the chosen terrain open so its contours and exposed layers stand out.'],
   arches: [
     'Arches',
-    'Two weathered piers meet in a vaulted bridge. Walk beneath the span to see the mineral seam.',
+    'Narrow fins show the marks of water erosion. Openings cut through softer layers beneath a harder bed.',
+  ],
+  hoodoos: [
+    'Hoodoos',
+    'Hard caps shelter softer layers below. Look for slender necks and shorter spurs on the same ridge.',
+  ],
+  flatirons: [
+    'Flatirons',
+    'Tilted beds rise in triangular slabs. Follow the diagonal seams from the broad toe to the broken crest.',
   ],
   spires: ['Spires', 'Tall needles rise in uneven clusters. Pale stone marks each tip.'],
   tables: ['Tables', 'Wide, layered slabs balance on narrow stone pillars.'],
@@ -79,11 +89,12 @@ const cardinal = [
   [0, -1],
 ]
 
+export const variantCount = (type) => (Object.hasOwn(outcrops, type) ? 4 : 2)
+
 export function specimen(type, variant = 0) {
   const cells = new Map()
   const put = (x, y, z, material) => {
-    // Rotate the second variant without changing the block palette.
-    if (variant) [x, z] = [-z, x]
+    if (variant % 2) [x, z] = [-z, x]
     cells.set([x, y, z].join(','), { x, y, z, material })
   }
   const shaft = (x, z, low, high, block) => {
@@ -112,19 +123,8 @@ export function specimen(type, variant = 0) {
       shaft(2 * x, 2 * z, y, y + 1, variant ? 'tall' : 'short')
       put(2 * x, y + 2, 2 * z, 'amethyst_cluster')
     }
-  } else if (type === 'arches') {
-    // A traversable opening with a thick rim and tapered abutments.
-    for (let x = -6; x <= 6; x++) {
-      const d = Math.abs(x)
-      const low = [9, 9, 8, 7, 5, 0, 0][d] + (variant && d < 5 ? 2 : 0)
-      const top = [12, 12, 11, 11, 10, 9, 7][d] + variant * 2
-      for (let z = -1; z <= 1; z++) {
-        const height = top - Math.abs(z) + (x === -4 && !z ? 1 : 0)
-        for (let y = low; y <= height; y++) {
-          put(x, y, z, y === height - 1 ? 'salt' : y < 4 ? 'shore' : 'upland')
-        }
-      }
-    }
+  } else if (Object.hasOwn(outcrops, type)) {
+    outcrops[type](put, variant)
   } else if (type === 'spires') {
     for (const [x, z, height] of [
       [0, 0, 15 - 3 * variant],

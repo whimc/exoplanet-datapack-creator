@@ -1,6 +1,7 @@
 import { strToU8, zipSync } from 'fflate'
-import { flora, formations, frequencies, specimen } from './ecology.js'
+import { flora, formations, frequencies, specimen, variantCount } from './ecology.js'
 import { oceanSettings } from './oceans.js'
+import { strata } from './relief.js'
 import { spawnAttributes } from './fauna.js'
 import { airAttributes, clockCommands } from './sky.js'
 
@@ -13,6 +14,7 @@ export const defaults = {
   glass: 'cyan',
   growth: 'normal',
   formation: 'natural',
+  relief: 'classic',
   frequency: 'scattered',
   plant: 'sun_lens',
   creatures: 'wildlife',
@@ -33,7 +35,8 @@ export const worlds = [
     water: '#be5d6d',
     growth: 'sparse',
     formation: 'arches',
-    frequency: 'scattered',
+    relief: 'canyons',
+    frequency: 'rare',
     plant: 'ember_aloe',
   },
   {
@@ -90,6 +93,7 @@ export const worlds = [
     water: '#c0582d',
     growth: 'sparse',
     formation: 'fins',
+    relief: 'gullies',
     frequency: 'scattered',
     plant: 'copper_palm',
     creatures: 'wildlife',
@@ -168,11 +172,26 @@ const reef = (name) => 'glass_tide:' + name
 const biome = reef('littoral')
 
 export function makePlanet(options = {}) {
-  const { name, sky, fog, water, rock, glass, growth, formation, frequency, plant, creatures, ocean, air, cycle } =
-    {
-      ...defaults,
-      ...options,
-    }
+  const {
+    name,
+    sky,
+    fog,
+    water,
+    rock,
+    glass,
+    growth,
+    relief,
+    formation,
+    frequency,
+    plant,
+    creatures,
+    ocean,
+    air,
+    cycle,
+  } = {
+    ...defaults,
+    ...options,
+  }
   if (![rock, glass, growth, formation, frequency, plant, air, cycle].every((item) => typeof item === 'string'))
     throw new Error('Choose a valid planet configuration.')
   if (typeof name !== 'string') throw new Error('Choose a valid planet name.')
@@ -220,7 +239,7 @@ export function makePlanet(options = {}) {
     type: mc('overworld'),
     generator: {
       type: mc('noise'),
-      settings: oceanSettings(ocean, put),
+      settings: oceanSettings(ocean, put, relief, formation === 'arches' ? frequency : undefined),
       biome_source: { type: mc('fixed'), biome },
     },
   })
@@ -231,8 +250,7 @@ export function makePlanet(options = {}) {
     documents['data/glass_tide/function/rotation.mcfunction'] = strToU8(clock)
   }
 
-  // Reuse the game's terrain, caves and bedrock. Replace
-  // the surface layer with three belts of rock cut by narrow seams of salt.
+  // Classic worlds use coastal belts. Incised terrain exposes stacked beds.
   const block = (name) => ({ type: mc('block'), result_state: mc(name) })
   const when = (if_true, then_run) => ({ type: mc('condition'), if_true, then_run })
   const sequence = (...rules) => ({ type: mc('sequence'), sequence: rules })
@@ -255,25 +273,27 @@ export function makePlanet(options = {}) {
 
   put(
     'data/minecraft/worldgen/material_rule/overworld/surface.json',
-    sequence(
-      when(
-        mc('on_floor'),
-        sequence(
+    relief !== 'classic'
+      ? strata(geology[rock])
+      : sequence(
           when(
-            above(67),
-            sequence(band('surface', 0.35, 3, shore), band('gravel', -0.055, 0.055, vein), block(upland)),
+            mc('on_floor'),
+            sequence(
+              when(
+                above(67),
+                sequence(band('surface', 0.35, 3, shore), band('gravel', -0.055, 0.055, vein), block(upland)),
+              ),
+              when(
+                above(59),
+                sequence(band('surface', -0.052, 0.052, salt), band('gravel', 0.17, 3, substrate), block(shore)),
+              ),
+              band('surface', -3, -0.25, reefStone),
+              block(bed),
+            ),
           ),
-          when(
-            above(59),
-            sequence(band('surface', -0.052, 0.052, salt), band('gravel', 0.17, 3, substrate), block(shore)),
-          ),
-          band('surface', -3, -0.25, reefStone),
-          block(bed),
+          when(mc('under_floor'), block(substrate)),
+          when(mc('deep_under_floor'), block(shore)),
         ),
-      ),
-      when(mc('under_floor'), block(substrate)),
-      when(mc('deep_under_floor'), block(shore)),
-    ),
   )
 
   // A placed feature starts on the seafloor or solid land. Never build on top
@@ -358,14 +378,16 @@ export function makePlanet(options = {}) {
         // Extend feet down through air on small slopes. A solid block three
         // steps below the anchor is required beneath every supporting column.
         guards.push(check({ type: mc('solid'), offset: [x, -3, z] }))
+        // At the outer edge of a scree fan only a single layer may remain.
+        const start = blocks[1] ? 1 : 0
         parts.push(
           placed(
             {
-              ...column('air', layer(4, blocks[0])),
+              ...column('air', layer(start + 3, blocks[0])),
               direction: 'down',
               allowed_placement: matches(ocean === 'dry' ? 'air' : ['air', ocean], 1),
             },
-            offset(x, 1, z),
+            offset(x, start, z),
           ),
         )
       }
@@ -392,7 +414,7 @@ export function makePlanet(options = {}) {
     return placed(overlay(parts), ...guards)
   }
   function growShape(type, stone, rate) {
-    const features = [0, 1].map((variant) => compileShape(type, variant, stone))
+    const features = Array.from({ length: variantCount(type) }, (_, variant) => compileShape(type, variant, stone))
     grow(type, { type: mc('simple_random_selector'), features }, 'air', 3, rate)
   }
   if (formation !== 'natural') growShape(formation, true, frequencies[frequency])

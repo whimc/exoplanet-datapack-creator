@@ -1,5 +1,6 @@
-// Reference the game's registered density functions so all three modes keep
-// the same continents, coastline and caves for a given seed.
+import { reliefRouter, reliefs } from './relief.js'
+
+// All three fills share the same terrain for a given seed and relief.
 const channels = [
   'continents',
   'erosion',
@@ -11,19 +12,25 @@ const channels = [
   'final_density',
 ]
 
-export function oceanSettings(ocean = 'water', put) {
-  if (ocean === 'water') return 'minecraft:overworld'
-  if (ocean !== 'lava' && ocean !== 'dry') throw new Error('Choose water, lava or dry basins.')
+export function oceanSettings(ocean = 'water', put, relief = 'classic', windows) {
+  if (typeof relief !== 'string' || !Object.hasOwn(reliefs, relief)) throw new Error('Choose a valid relief.')
+  if (ocean === 'water' && relief === 'classic') return 'minecraft:overworld'
+  if (!['water', 'lava', 'dry'].includes(ocean)) throw new Error('Choose water, lava or dry basins.')
 
   const lava = ocean === 'lava'
-  const key = lava ? 'lava_seas' : 'dry_basins'
+  const sculpted = relief !== 'classic'
+  const key = sculpted ? relief + '_' + ocean : lava ? 'lava_seas' : 'dry_basins'
+  const router = Object.fromEntries(channels.map((id) => [id, 'minecraft:overworld/' + id]))
+  if (sculpted) Object.assign(router, reliefRouter(relief, put, windows))
   // Omitting the optional aquifer network gives a uniform fill below sea
   // level. Minecraft can still generate deep lava below Y −54 in either mode.
   put('data/glass_tide/worldgen/noise_settings/' + key + '.json', {
     noise: { min_y: -64, height: 384 },
-    noise_router: Object.fromEntries(channels.map((id) => [id, 'minecraft:overworld/' + id])),
-    material_rule: 'minecraft:overworld',
-    default_fluid: lava ? 'minecraft:lava' : 'minecraft:air',
+    noise_router: router,
+    material_rule: sculpted
+      ? { type: 'minecraft:sequence', sequence: ['minecraft:overworld/surface', 'minecraft:overworld'] }
+      : 'minecraft:overworld',
+    default_fluid: ocean === 'dry' ? 'minecraft:air' : 'minecraft:' + ocean,
     sea_level: 63,
     legacy_random_source: false,
     disable_mob_generation: false,

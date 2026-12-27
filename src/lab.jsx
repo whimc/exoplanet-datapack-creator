@@ -26,6 +26,10 @@ import {
   Flower2,
   Gem,
   Mountain,
+  MountainSnow,
+  Images,
+  ScanSearch,
+  Map as MapIcon,
   Sprout,
   Layers,
   Pencil,
@@ -36,13 +40,19 @@ import {
   Waves,
 } from 'lucide-react'
 import { makePlanet, defaults, worlds } from './pack'
-import { formations, flora, frequencies } from './ecology'
+import { formations, flora, frequencies, variantCount } from './ecology'
+import { reliefs } from './relief'
 import { fauna } from './fauna'
 import { cycles, atmospheres } from './sky'
 import { buildPlanet, sampleBlocks } from './landscape'
 import { paint, surface } from './raster'
 import '@fontsource/jersey-10/latin.css'
 import './lab.css'
+
+const fieldURL =
+  location.protocol === 'file:' || import.meta.env.DEV
+    ? 'https://whimc.github.io/exoplanet-datapack-creator/field/'
+    : './field/index.html'
 
 const surfaceTypes = {
   basalt: ['Basalt', '#757088', '#474355', '#186b70'],
@@ -109,6 +119,7 @@ function randomWorld() {
     water: pick(worlds).water,
     glass: pick(Object.keys(crystals)),
     growth: pick(['sparse', 'normal', 'dense']),
+    relief: pick(Object.keys(reliefs)),
     formation: pick(Object.keys(formations)),
     frequency: pick(Object.keys(frequencies)),
     plant: pick(Object.keys(flora)),
@@ -118,19 +129,49 @@ function randomWorld() {
     cycle: pick(Object.keys(cycles)),
   }
 }
+function useRotation(initialAngle, toggleView) {
+  const drag = useRef()
+  const [angle, setAngle] = useState(initialAngle)
+  const rotate = (d) => setAngle((a) => a + (d * Math.PI) / 4)
+  const controls = {
+    tabIndex: 0,
+    onPointerDown(e) {
+      e.currentTarget.setPointerCapture(e.pointerId)
+      drag.current = { x: e.clientX, angle }
+    },
+    onLostPointerCapture() {
+      drag.current = null
+    },
+    onPointerMove(e) {
+      if (drag.current) setAngle(drag.current.angle + (e.clientX - drag.current.x) * 0.012)
+    },
+    onKeyDown(e) {
+      if (e.key === 'ArrowLeft') rotate(-1)
+      else if (e.key === 'ArrowRight') rotate(1)
+      else if (toggleView && e.key === 'ArrowUp') toggleView(true)
+      else if (toggleView && e.key === 'ArrowDown') toggleView(false)
+      else return
+      e.preventDefault()
+    },
+  }
+  return { angle, rotate, controls }
+}
+
 function Planet({ world }) {
-  const ref = useRef(),
-    drag = useRef()
+  const ref = useRef()
   const { sky, fog, water, rock, glass, growth, plant, formation, frequency, ocean, air, cycle } = world
+  const relief = world.relief ?? 'classic'
   const [exposeReef, setExposeReef] = useState(false)
   useEffect(() => setExposeReef(false), [ocean])
-  const reefLabel = exposeReef ? 'Show water' : growth === 'off' || plant === 'none' ? 'Hide water' : 'Reveal reef'
+  const hasReef = relief === 'classic' && growth !== 'off' && plant !== 'none'
+  const reefLabel = exposeReef ? 'Show water' : hasReef ? 'Reveal reef' : 'Hide water'
   const model = useMemo(
-    () => surface(buildPlanet({ rock, glass, growth, water, plant, formation, frequency, ocean, exposeReef })),
-    [rock, glass, growth, water, plant, formation, frequency, ocean, exposeReef],
+    () =>
+      surface(buildPlanet({ rock, glass, growth, water, plant, relief, formation, frequency, ocean, exposeReef })),
+    [rock, glass, growth, water, plant, relief, formation, frequency, ocean, exposeReef],
   )
-  const [angle, setAngle] = useState(Math.PI / 4)
-  const rotate = (d) => setAngle((a) => a + (d * Math.PI) / 4)
+  const [overhead, setOverhead] = useState(false)
+  const { angle, rotate, controls } = useRotation(Math.PI / 4, setOverhead)
   useLayoutEffect(() => {
     const el = ref.current
     let frame
@@ -139,7 +180,7 @@ function Planet({ world }) {
       frame = requestAnimationFrame(() => {
         el.width = Math.round(el.clientWidth * 2)
         el.height = Math.round(el.clientHeight * 2)
-        if (el.width && el.height) paint(el, model, angle)
+        if (el.width && el.height) paint(el, model, angle, { elevation: overhead ? 0.98 : 0.45 })
       })
     }
     const watcher = new ResizeObserver(draw)
@@ -149,7 +190,7 @@ function Planet({ world }) {
       watcher.disconnect()
       cancelAnimationFrame(frame)
     }
-  }, [model, angle])
+  }, [model, angle, overhead])
   const stars = useMemo(
     () =>
       Array.from({ length: 140 }, (_, i) => (
@@ -170,29 +211,27 @@ function Planet({ world }) {
       <div className="stars">{stars}</div>
       <div className="planet-head">
         <span className="eyebrow">Terrain model</span>
-        <span>
+        <span className="drag-hint">
           <MoveHorizontal />
           Drag to rotate
         </span>
+        <button
+          type="button"
+          aria-label="Overhead view"
+          aria-pressed={overhead}
+          title={overhead ? 'Return to angled view' : 'See the terrain from above'}
+          onClick={() => setOverhead(!overhead)}
+        >
+          <MapIcon />
+          Overhead
+        </button>
       </div>
       <div className="moon" />
       <div className="rim" />
       <canvas
         ref={ref}
-        aria-label="Sample terrain. Use arrow keys to rotate."
-        tabIndex={0}
-        onPointerDown={(e) => {
-          e.currentTarget.setPointerCapture(e.pointerId)
-          drag.current = { x: e.clientX, angle }
-        }}
-        onLostPointerCapture={() => (drag.current = null)}
-        onPointerMove={(e) => {
-          if (drag.current) setAngle(drag.current.angle + (e.clientX - drag.current.x) * 0.012)
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowLeft') rotate(-1)
-          if (e.key === 'ArrowRight') rotate(1)
-        }}
+        aria-label={`Sample terrain. ${reliefs[relief][0]}, ${formations[formation][0]}. Left and right rotate, up and down switch views.`}
+        {...controls}
       />
       {air !== 'clear' && (
         <div className="particles" aria-hidden="true">
@@ -243,13 +282,13 @@ function Planet({ world }) {
 }
 // The same voxel coordinates used to place the in-game structures provide
 // recognizable thumbnails instead of abstract icons for unfamiliar life.
-function Specimen({ type, rock, glass }) {
+function Specimen({ type, rock, glass, variant = 0 }) {
   const image = useMemo(() => {
     const canvas = document.createElement('canvas')
     const size = 576
     canvas.width = canvas.height = size
-    const cells = surface(sampleBlocks(type, rock, glass))
-    paint(canvas, cells, Math.PI / 6)
+    const cells = surface(sampleBlocks(type, rock, glass, variant))
+    paint(canvas, cells, Math.PI / 6 - ((variant % 2) * Math.PI) / 2)
     const { data } = canvas.getContext('2d').getImageData(0, 0, size, size)
     let x1 = size,
       y1 = size,
@@ -269,11 +308,87 @@ function Specimen({ type, rock, glass }) {
     sprite.height = y2 - y1 + 1
     sprite.getContext('2d').drawImage(canvas, -x1, -y1)
     return sprite.toDataURL()
-  }, [type, rock, glass])
+  }, [type, rock, glass, variant])
   return <img className="specimen" alt="" src={image} />
 }
 
+function useDialog() {
+  const ref = useRef()
+  useLayoutEffect(() => {
+    const dialog = ref.current
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+  return ref
+}
+
+function FormationStudy({ type, rock, glass, close }) {
+  const ref = useDialog()
+  const stage = useRef()
+  const [variant, setVariant] = useState(0)
+  const { angle, rotate, controls } = useRotation(Math.PI / 9)
+  const count = variantCount(type)
+  const cells = useMemo(() => surface(sampleBlocks(type, rock, glass, variant)), [type, rock, glass, variant])
+  useLayoutEffect(() => {
+    // Odd variants are quarter-turned in world generation. Face their wider
+    // side toward the viewer for a consistent comparison across the set.
+    paint(stage.current, cells, angle - ((variant % 2) * Math.PI) / 2, { elevation: 0.23, span: 17 })
+  }, [angle, cells, variant])
+  return (
+    <dialog
+      ref={ref}
+      className="study"
+      aria-label={formations[type][0]}
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === ref.current) close()
+      }}
+    >
+      <article>
+        <div className="line">
+          <h3>{formations[type][0]}</h3>
+          <button className="plain" aria-label="Close" onClick={close}>
+            <X />
+          </button>
+        </div>
+        <div className="study-stage">
+          <canvas
+            width="800"
+            height="520"
+            ref={stage}
+            aria-label="Formation model. Drag or use left and right arrow keys to rotate."
+            {...controls}
+          />
+          <button onClick={() => rotate(-1)} aria-label="Rotate formation left">
+            <ArrowLeft />
+          </button>
+          <button onClick={() => rotate(1)} aria-label="Rotate formation right">
+            <ArrowRight />
+          </button>
+        </div>
+        <p aria-live="polite">
+          {surfaceTypes[rock][0]} · Shape {variant + 1} of {count}
+        </p>
+        <div className="specimens" role="group" aria-label="Formation shapes">
+          {Array.from({ length: count }, (_, i) => (
+            <button
+              key={i}
+              aria-pressed={i === variant}
+              aria-label={'Shape ' + (i + 1)}
+              onClick={() => setVariant(i)}
+            >
+              <Specimen type={type} rock={rock} glass={glass} variant={i} />
+            </button>
+          ))}
+        </div>
+        <p>Drag to rotate. The datapack includes all {count} shapes. Minecraft chooses one at each site.</p>
+      </article>
+    </dialog>
+  )
+}
+
 function Catalog({ label, icon, options, value, choose, children, rock, glass }) {
+  const [inspecting, setInspecting] = useState(false)
   return (
     <div className="group catalog">
       <div className="line">
@@ -283,7 +398,11 @@ function Catalog({ label, icon, options, value, choose, children, rock, glass })
         </h3>
         {children}
       </div>
-      <div className="specimens" role="group" aria-label={label}>
+      <div
+        className={options === formations ? 'specimens landforms' : 'specimens'}
+        role="group"
+        aria-label={label}
+      >
         {Object.entries(options).map(([key, [name]]) => (
           <button key={key} aria-pressed={key === value} onClick={() => choose(key)}>
             <Specimen
@@ -298,7 +417,13 @@ function Catalog({ label, icon, options, value, choose, children, rock, glass })
       <p aria-live="polite">
         {options[value]?.[1] ??
           'Choose a density for glass reeds and crystal clusters, or turn growth off for bare rock.'}
+        {options === formations && variantCount(value) > 2 && (
+          <button className="inspect" aria-haspopup="dialog" onClick={() => setInspecting(true)}>
+            <ScanSearch /> Inspect shapes
+          </button>
+        )}
       </p>
+      {inspecting && <FormationStudy type={value} rock={rock} glass={glass} close={() => setInspecting(false)} />}
     </div>
   )
 }
@@ -363,14 +488,43 @@ function Geology({ type }) {
     </svg>
   )
 }
+// Cross sections show the difference between large-scale terrain and the
+// individual rock formations that can grow on top of any landscape.
+const profiles = {
+  classic: 'M0 17H6V12H13V9H18V4H25V1H33V5H38V10H43V15H50V17H56V14H61V10H68V8H75V12H80V27H0Z',
+  canyons: 'M0 3H20V6H26V11H30V17H34V22H45V19H49V13H53V7H58V3H73V6H80V27H0Z',
+  gullies: 'M0 6H7V9H11V18H16V10H19V4H25V1H31V7H35V14H39V21H45V13H49V9H53V5H60V9H64V17H69V11H73V6H80V27H0Z',
+}
+function Landscape({ world, choose }) {
+  const { rock, relief = 'classic' } = world
+  const [, top, middle, bottom] = surfaceTypes[rock]
+  return (
+    <div className="group landscape">
+      <h3>
+        <MountainSnow />
+        Landscape
+      </h3>
+      <div className="landscape-grid" role="group" aria-label="Landscape" aria-describedby="relief-hint">
+        {Object.entries(reliefs).map(([id, [name]]) => (
+          <button key={id} aria-pressed={id === relief} onClick={() => choose(id)}>
+            <svg viewBox="0 0 80 27" aria-hidden="true">
+              <path fill={top} d={profiles[id]} />
+              <path fill={middle} d={profiles[id]} transform="translate(0 5)" />
+              <path fill={bottom} d={profiles[id]} transform="translate(0 12)" />
+            </svg>
+            {name}
+          </button>
+        ))}
+      </div>
+      <p id="relief-hint" aria-live="polite">
+        {reliefs[relief][1]}
+      </p>
+    </div>
+  )
+}
 function Instructions({ close, world, doExport }) {
-  const ref = useRef()
+  const ref = useDialog()
   const [done, setDone] = useState(false)
-  useEffect(() => {
-    const d = ref.current
-    d.showModal()
-    return () => d.close()
-  }, [])
   function save() {
     const file = new Blob([makePlanet(world)], { type: 'application/zip' })
     const link = document.createElement('a')
@@ -401,12 +555,22 @@ function Instructions({ close, world, doExport }) {
           </button>
         </div>
         <p>This pack replaces the Overworld with a single biome in Minecraft Java 26.4.x.</p>
+        {!doExport && (
+          <p>
+            Choose a <b>Landscape</b> to shape the terrain, then add <b>Rock formations</b> independently.
+            Try Overhead to follow the channels. The{' '}
+            <a href={fieldURL} target="_blank" rel="noopener">
+              Minecraft gallery
+            </a>{' '}
+            shows the starting worlds before your edits.
+          </p>
+        )}
         <div className="manifest">
           <span>
-            {formations[world.formation][0]} ·{' '}
-            {world.ocean === 'dry' ? 'Dry basins' : seas[world.ocean][0] + ' seas'} · {canopy(world)}
+            {reliefs[world.relief ?? 'classic'][0]} · {formations[world.formation][0]} · {canopy(world)}
           </span>
           <span>
+            {world.ocean === 'dry' ? 'Dry basins' : seas[world.ocean][0] + ' seas'} ·{' '}
             {fauna[world.creatures][0]} · {atmospheres[world.air][0]} · {cycles[world.cycle][0]}
           </span>
         </div>
@@ -429,8 +593,14 @@ function Instructions({ close, world, doExport }) {
             Under <b>More → Data Packs</b>, add the downloaded ZIP and enable it. Keep it zipped.
           </li>
           <li>
-            Try seed <b>321</b> near <b>X −32, Z 288</b> for a view of the{' '}
-            {world.ocean === 'dry' ? 'basin' : 'coast'}. Use Spectator mode to explore underground.
+            Try seed <b>321</b>.{' '}
+            {world.relief && world.relief !== 'classic' ? (
+              'Fly above the landscape to follow the channels, then descend to see the rock layers.'
+            ) : (
+              <>
+                Explore the {world.ocean === 'dry' ? 'basin' : 'coast'} near <b>X −32, Z 288</b>.
+              </>
+            )}
           </li>
         </ol>
         <p>
@@ -498,6 +668,17 @@ function App() {
           </div>
           <span className="version">Java 26.4</span>
           <nav>
+            <a
+              className="plain"
+              href={fieldURL}
+              target="_blank"
+              rel="noopener"
+              aria-label="In Minecraft"
+              title="See in-game screenshots of the starting worlds"
+            >
+              <Images />
+              <span>In Minecraft</span>
+            </a>
             <button className="plain" onClick={() => setModal('help')} aria-label="How to use">
               <BookOpen />
               <span>How to use</span>
@@ -584,6 +765,7 @@ function App() {
                   ))}
                 </div>
               </div>
+              <Landscape world={world} choose={(v) => set('relief', v)} />
               <Catalog
                 label="Rock formations"
                 icon={<Mountain />}

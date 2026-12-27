@@ -1,4 +1,5 @@
-import { plantColors, specimen } from './ecology.js'
+import { plantColors, specimen, variantCount } from './ecology.js'
+import { beds } from './relief.js'
 import { width as N, ceiling as H } from './terrain.js'
 
 // Uplands, beaches, seabeds, veins, salt, substrate and reef stone.
@@ -37,12 +38,12 @@ function lava(x, y, z, glint) {
   return mix(0xbf2b0c, 0xffdb50, clamp(heat * heat + glint))
 }
 
-export function sampleBlocks(type, rock, glass) {
+export function sampleBlocks(type, rock, glass, variant = 0) {
   const [upland, shore, , vein, salt] = rocks[rock]
   const [short, tall] = sails[glass]
   const colors = { ...plantColors, upland, shore, salt, vein, short, tall }
   const blocks = new Uint32Array(N * N * H)
-  for (const { x, y, z, material } of specimen(type)) {
+  for (const { x, y, z, material } of specimen(type, variant)) {
     blocks[((x + N / 2) * N + z + N / 2) * H + y] = colors[material]
   }
   return blocks
@@ -61,11 +62,43 @@ function ridge(x, z) {
   )
 }
 
+// This cutaway shows representative profiles at miniature scale. Run the
+// drainage downhill toward the front corner so the channels are easy to see
+// in the initial view. The actual world uses Minecraft's seeded noise.
+function cutHeight(x, z, relief, eddy) {
+  const along = (x + z) * Math.SQRT1_2
+  const canyon = relief === 'canyons'
+  const axis = canyon
+    ? 3 * Math.sin(along * 0.2) + 1.7 * Math.sin(along * 0.34)
+    : 1.3 * Math.sin(along * 0.15) + Math.sin(along * 0.25)
+  const across = (x - z) * Math.SQRT1_2 - axis
+  const d = Math.abs(across)
+  if (canyon) {
+    const bank = d - along * 0.045 + eddy * 0.53
+    // Hard layers leave a sequence of steep risers and level benches.
+    const steps = 6 * clamp((bank - 2) / 3) + 6 * clamp(bank - 6) + 4 * clamp(bank - 9)
+    return 6 + steps + 5 * clamp(bank - 13) + Math.sin(along * 0.24) + eddy * 0.42
+  }
+
+  // Tributaries join the trunk at an angle. Their floors rise toward
+  // the head of each gully, exposing long ridges between adjacent cuts.
+  const upland = 28 - along * 0.17 + 1.1 * eddy
+  let floor = 6 + Math.max(0, d - along * 0.022 + eddy * 0.4) * 3
+  const mouths = across < 0 ? [15, 35, 51, 69] : [24, 43, 60]
+  for (const mouth of mouths) {
+    const offset = along - mouth + d * 0.65 + 1.5 * Math.sin(d * 0.32 + mouth) + eddy * 0.3
+    const bed = 6 + d * 0.32 + Math.max(0, d - 22) * 0.86 + Math.abs(offset) * 2.5
+    floor = Math.min(floor, bed)
+  }
+  return Math.min(upland, floor)
+}
+
 export function buildPlanet({
   rock = 'basalt',
   glass = 'cyan',
   growth = 'normal',
   plant = 'sun_lens',
+  relief = 'classic',
   formation = 'natural',
   frequency = 'scattered',
   ocean = 'water',
@@ -89,69 +122,76 @@ export function buildPlanet({
 
   // A few level patches let the miniature show the footprints and portals
   // that the pack places only where the game finds enough clearance.
-  const sites =
-    formation === 'natural'
-      ? []
-      : [
-          [15, 30, 0],
-          [31, 12, 1],
-          [10, 10, 0],
-          [9, 43, 1],
-          [26, 27, 1],
-        ].slice(0, { rare: 1, scattered: 3, frequent: 5 }[frequency])
+  const carved = relief !== 'classic'
+  const variants = variantCount(formation)
+  const anchors = carved
+    ? [
+        [23, 43],
+        [42, 18],
+        [8, 47],
+        [48, 34],
+        [8, 23],
+      ]
+    : [
+        [15, 30],
+        [31, 12],
+        [10, 10],
+        [9, 43],
+        [30, 27],
+      ]
+  const density = formation === 'natural' ? 0 : { rare: 1, scattered: 3, frequent: 5 }[frequency]
+  const sites = anchors.slice(0, density).map(([x, z], i) => {
+    const shape = specimen(formation, i % variants)
+    const extent = (axis) => Math.max(...shape.map((cell) => Math.abs(cell[axis])))
+    const level = carved ? cutHeight(x, z, relief, 0) : x + z < 30 ? 23 : 16
+    return { x, z, shape, level, dx: extent('x'), dz: extent('z') }
+  })
+  const clearance = (x, z, site) =>
+    Math.hypot(Math.max(0, Math.abs(site.x - x) - site.dx), Math.max(0, Math.abs(site.z - z) - site.dz))
+  // Compress three world blocks into each layer, aligned at sea level.
+  const layers = beds(rocks[rock])
+  const strata = Array.from(
+    { length: H },
+    (_, y) => layers.find(([min]) => 63 + (y - sea) * 3 >= min)?.[1] ?? 0x2d2a39,
+  )
 
   for (let x = 0; x < N; x++) {
     for (let z = 0; z < N; z++) {
       const eddy = Math.sin(x * 0.49 + z * 0.33) + Math.cos(x * 0.25 - z * 0.7)
       const coast = 46 - x - z * 0.43 + 4 * Math.cos(z * 0.26) + 2.5 * Math.sin(x * 0.38) + eddy
-      let relief = ridge(x, z) + eddy * 1.5 + Math.sin(x * 1.1 - z * 0.2)
-      for (const [u, v, variant] of sites) {
-        const dx = Math.abs(x - u),
-          dz = Math.abs(z - v)
-        const long = variant ? dz : dx,
-          wide = variant ? dx : dz
-        const d =
-          formation === 'arches'
-            ? Math.max(long - 6, wide - 2)
-            : Math.hypot(dx, dz) - (formation === 'calderas' || formation === 'fins' ? 5 : 3)
-        const blend = clamp((5 - d) / 5)
-        relief = relief * (1 - blend) + (u + v < 30 ? 8 : 1) * blend
+      let elevation
+      if (carved) elevation = cutHeight(x, z, relief, eddy)
+      else if (coast < 0) elevation = sea + Math.max(-7, coast * 0.6)
+      else {
+        const hills = ridge(x, z) + eddy * 1.5 + Math.sin(x * 1.1 - z * 0.2)
+        elevation = sea + Math.min(6, coast * 0.51) + clamp(coast / 7) * hills + random() * 0.9
       }
-      const height =
-        sea +
-        Math.floor(
-          coast < 0
-            ? Math.max(-7, coast * 0.6)
-            : Math.min(6, coast * 0.51) + clamp(coast / 7) * relief + random() * 0.9,
-        )
+      for (const site of sites) {
+        elevation += (site.level - elevation) * clamp(1 - clearance(x, z, site) / 4)
+      }
+      const height = Math.floor(elevation)
       tops[x * N + z] = height
       const high = height >= sea + 4
       const coastBelt = height >= sea - 4
       const line = Math.sin(x * 0.24 + z * 0.13 + eddy * 0.6)
-      const cap = high
-        ? Math.abs(line) < 0.16
-          ? vein
-          : line > 0.7
-            ? shore
-            : upland
-        : coastBelt
-          ? Math.abs(line) < 0.17
-            ? salt
-            : eddy > 0.5
-              ? substrate
-              : shore
-          : line < -0.25
-            ? reef
-            : floor
+      const bank = carved ? height - sea : coast
+      let cap
+      if (carved) cap = strata[height]
+      else if (high) cap = Math.abs(line) < 0.16 ? vein : line > 0.7 ? shore : upland
+      else if (coastBelt) cap = Math.abs(line) < 0.17 ? salt : eddy > 0.5 ? substrate : shore
+      else cap = line < -0.25 ? reef : floor
 
       for (let y = 0; y <= height; y++) {
-        const band = y + Math.sin((x + z) * 0.3) + eddy * 0.4
-        let color = y < 2 ? 0x2d2a39 : band < 5 ? mix(shore, 0x282337, 0.48) : shore
-        if (band > 5 && band < 5.8) color = vein
-        if (y >= height - 3) color = substrate
-        if (y === height) color = cap
-        if (ocean === 'lava' && coast >= 0 && coast < 3 && y > sea - 2) {
-          color = mix(color, 0xff6722, 0.42 * (1 - coast / 3))
+        let color = strata[y]
+        if (!carved) {
+          const band = y + Math.sin((x + z) * 0.3) + eddy * 0.4
+          color = y < 2 ? 0x2d2a39 : band < 5 ? mix(shore, 0x282337, 0.48) : shore
+          if (band > 5 && band < 5.8) color = vein
+          if (y >= height - 3) color = substrate
+          if (y === height) color = cap
+        }
+        if (ocean === 'lava' && bank >= 0 && bank < 3 && y > sea - 2) {
+          color = mix(color, 0xff6722, 0.42 * (1 - bank / 3))
         }
         put(x, y, z, texture(color, high ? 0.14 : 0.11))
       }
@@ -174,9 +214,29 @@ export function buildPlanet({
     }
   }
 
+  // A waterline opening through the near wall illustrates the second pass
+  // of erosion. Keep the roof intact and the channel open to the main wash.
+  if (carved && formation === 'arches') {
+    const radius = { rare: 4.2, scattered: 5, frequent: 5.8 }[frequency]
+    for (let z = 22; z < N; z++) {
+      const axis = 23 + 1.9 * Math.sin(z * 0.19)
+      for (let x = 15; x <= 31; x++) {
+        const top = tops[x * N + z]
+        const width = ((x - axis) / radius) ** 2
+        const inside = (y) => width + ((y - sea - 2) / 5.8) ** 2 < 1
+        const bottom = sea - 2
+        for (let y = bottom; y <= Math.min(top, sea + 8); y++) {
+          if (!inside(y)) continue
+          const fill = ocean === 'lava' ? lava(x, y, z, 0) : dry || exposeReef ? 0 : liquid
+          put(x, y, z, y <= sea ? fill : 0)
+        }
+        while (tops[x * N + z] >= bottom && inside(tops[x * N + z])) tops[x * N + z]--
+      }
+    }
+  }
+
   const colors = { ...plantColors, upland, shore, salt, vein, short, tall }
-  function place(type, x, z, variant) {
-    const shape = specimen(type, variant)
+  function place(shape, x, z) {
     const base = tops[x * N + z] + 1
     for (const cell of shape) {
       const u = x + cell.x,
@@ -189,7 +249,7 @@ export function buildPlanet({
       if (base + cell.y > floorY) put(u, base + cell.y, v, color)
     }
   }
-  for (const [x, z, variant] of sites) place(formation, x, z, variant)
+  for (const { shape, x, z } of sites) place(shape, x, z)
   const garden = [
     [14, 27, 7],
     [12, 47, 4],
@@ -216,8 +276,8 @@ export function buildPlanet({
   for (const [x, z, stem] of garden) {
     if (plant === 'none' || planted === lenses) break
     const top = tops[x * N + z]
-    if ((!dry && top < sea) || sites.some(([u, v]) => Math.hypot(x - u, z - v) < 7)) continue
-    place(plant, x, z, stem === 7 ? 1 : 0)
+    if ((!dry && top < sea) || sites.some((site) => clearance(x, z, site) < 4)) continue
+    place(specimen(plant, stem === 7 ? 1 : 0), x, z)
     planted++
   }
 

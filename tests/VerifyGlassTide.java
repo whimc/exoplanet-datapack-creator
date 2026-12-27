@@ -93,11 +93,20 @@ public class VerifyGlassTide {
             System.out.println(count + " Glass Tide samples");
             var height = LevelHeightAccessor.create(-64, 384);
             var shoreline = new IntSummaryStatistics();
-            int basins = 0;
-            for (int x = -64; x <= 0; x += 32) for (int z = 256; z <= 320; z += 32) {
+            int basins = 0, windows = 0;
+            // Seed 321's original coast crosses (-32, 288). A different relief
+            // can move the shoreline, so cover a wider area around the origin.
+            boolean classic = args.length <= 6 || args[6].equals("classic");
+            int cx = classic ? -32 : 0, cz = classic ? 288 : 0;
+            int radius = classic ? 32 : 240, step = classic ? 32 : 16;
+            for (int x = cx - radius; x <= cx + radius; x += step)
+              for (int z = cz - radius; z <= cz + radius; z += step) {
                 var column = generator.getBaseColumn(x, z, height, state);
                 int ground = column.findTopSolidBlockY();
                 shoreline.accept(ground);
+                // Check the actual column below intact wall rock. Placed features
+                // have not been added yet, so a void here is a terrain opening.
+                if (ground >= 88 && column.isSolid(48) && !column.isSolid(72) && column.isSolid(87)) windows++;
                 if (ground < 62) {
                     var surface = column.getBlock(62);
                     // Vanilla aquifers can leave individual low spots dry.
@@ -106,8 +115,10 @@ public class VerifyGlassTide {
                     basins++;
                 }
             }
+            if (!classic && args[3].equals("arches")) check(windows > 0, "No windows in the cliffs");
             check(basins > 0, "No sampled basin had the expected fill " + ocean);
-            check(shoreline.getMin() < 56 && shoreline.getMax() > 68, "Missing coast near -32, 288");
+            check(shoreline.getMin() < 56 && shoreline.getMax() > 68,
+                "Missing coast near " + cx + ", " + cz + " (sampled " + shoreline + ")");
             System.out.println("Coastal heights " + shoreline.getMin() + " to " + shoreline.getMax());
             // Independent expectations for the three specific test heights, which
             // intersect the accent band on the seabed on seed 321.
@@ -229,16 +240,18 @@ public class VerifyGlassTide {
                 if (!structure.isEmpty() && name.equals(formation)) {
                     int top = structure.stream().mapToInt(BlockPos::getY).max().orElseThrow() - y;
                     int feet = (int)structure.stream().filter(p -> p.getY() == y + 1).count();
-                    int footprint = switch (name) {
-                        case "arches" -> 12;
-                        case "tables" -> 21;
-                        case "spires" -> 31;
-                        case "calderas" -> 89;
-                        case "fins" -> 42;
-                        case "geodes", "helix" -> 37;
+                    var footprints = switch (name) {
+                        case "arches" -> Set.of(55, 68, 41, 60);
+                        case "hoodoos" -> Set.of(71, 69, 65, 67);
+                        case "flatirons" -> Set.of(73, 63, 71, 68);
+                        case "tables" -> Set.of(21);
+                        case "spires" -> Set.of(31);
+                        case "calderas" -> Set.of(89);
+                        case "fins" -> Set.of(42);
+                        case "geodes", "helix" -> Set.of(37);
                         default -> throw new IllegalArgumentException("Unknown formation " + name);
                     };
-                    check(feet == footprint, "Unexpected " + name + " footprint " + feet);
+                    check(footprints.contains(feet), "Unexpected " + name + " footprint " + feet);
                     check(top >= (name.equals("calderas") ? 8 : 11), name + " too short: " + top);
                 }
             }
@@ -258,7 +271,7 @@ public class VerifyGlassTide {
     static void checkMaterials(String name, Set<Block> placed, String glass) {
         var tall = Map.of("cyan", "magenta", "magenta", "purple", "orange", "yellow", "lime", "green").get(glass);
         var required = switch (name) {
-            case "arches", "tables", "spires" -> List.<String>of(); // The active geology supplies their palette.
+            case "arches", "hoodoos", "flatirons", "tables", "spires" -> List.<String>of(); // Active geology supplies their palette.
             case "calderas" -> List.of("magma_block", "glowstone");
             case "fins" -> List.of("bone_block");
             case "geodes" -> List.of("amethyst_block", "purple_stained_glass");

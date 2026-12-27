@@ -131,6 +131,19 @@ nav,
 article .plain {
   margin-left: auto;
 }
+nav a {
+  display: flex;
+  align-items: center;
+  border: 1px solid;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+article a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
 .plain {
   border-color: transparent;
   background: transparent;
@@ -256,9 +269,27 @@ aside {
   gap: 16px;
 }
 .planet-head {
-  top: 23px;
+  top: 15px;
+  z-index: 1;
   color: #ded9f6;
   font-size: 13px;
+}
+.planet-head .drag-hint {
+  margin-left: auto;
+}
+.planet-head button {
+  padding: 7px 10px;
+  font-size: 13px;
+  gap: 6px;
+  border-color: #ffffff38;
+  background: #12121c55;
+}
+.planet-head button:hover {
+  border-color: #ffffff88;
+}
+.planet-head button[aria-pressed='true'] {
+  background: #173b39;
+  border-color: var(--accent);
 }
 .planet-head span {
   display: flex;
@@ -566,6 +597,12 @@ article .primary {
     flex-direction: row;
   }
 }
+@media (max-width: 850px) {
+  .version,
+  nav span {
+    display: none;
+  }
+}
 @media (max-width: 675px) {
   .brand {
     font-size: 32px;
@@ -577,10 +614,6 @@ article .primary {
   header .wrap {
     min-height: 64px;
     gap: 6px;
-  }
-  .version,
-  nav span {
-    display: none;
   }
   nav {
     gap: 4px;
@@ -613,8 +646,12 @@ article .primary {
     min-height: clamp(340px, 90vw, 455px);
   }
   .planet-head {
-    top: 17px;
+    top: 10px;
     font-size: 11px;
+  }
+  .planet-head button {
+    font-size: 12px;
+    padding: 6px 9px;
   }
   .eyebrow {
     font-size: 10px;
@@ -624,7 +661,7 @@ article .primary {
     gap: 8px;
   }
   .model-footer h2 {
-    font-size: 37px;
+    font-size: clamp(28px, 9vw, 37px);
   }
   .model-footer p {
     font-size: 12px;
@@ -661,6 +698,11 @@ article .primary {
     padding: 20px;
   }
 }
+@media (max-width: 450px) {
+  .planet-head .drag-hint {
+    display: none;
+  }
+}
 @media (max-width: 380px) {
   .brand {
     font-size: 28px;
@@ -682,13 +724,25 @@ article .primary {
 }
 /* Field guide */
 .rocks,
-.specimens {
+.specimens,
+.landscape-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 7px;
 }
+.landscape-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.landscape-grid svg {
+  width: min(73%, 76px);
+  overflow: hidden;
+}
+.landforms {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
 .rocks button,
-.specimens button {
+.specimens button,
+.landscape-grid button {
   position: relative;
   flex-direction: column;
   align-items: center;
@@ -710,7 +764,8 @@ article .primary {
   object-fit: contain;
   filter: drop-shadow(0 3px 3px #08061252);
 }
-.catalog p {
+.catalog p,
+.landscape p {
   color: var(--muted);
   font-size: 13px;
   margin-top: 9px;
@@ -723,6 +778,60 @@ article .primary {
   min-height: 30px;
   justify-content: space-between;
   gap: 4px;
+}
+.inspect {
+  display: inline-flex;
+  color: var(--accent);
+  font-size: inherit;
+  padding: 3px 6px;
+  gap: 5px;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  vertical-align: middle;
+}
+.inspect .lucide {
+  width: 15px;
+  height: 15px;
+}
+.study-stage {
+  position: relative;
+  background: radial-gradient(ellipse, #38364e, #13121f 83%);
+  margin-top: 12px;
+  border-radius: 12px;
+}
+.study-stage canvas {
+  display: block;
+  width: 100%;
+  max-height: 38vh;
+  object-fit: contain;
+  cursor: grab;
+  touch-action: pan-y;
+}
+.study-stage canvas:active {
+  cursor: grabbing;
+}
+.study-stage button {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 9px;
+}
+.study-stage button:first-of-type {
+  left: 8px;
+}
+.study-stage button:last-of-type {
+  right: 8px;
+}
+.study p {
+  margin: 12px 0 0;
+  min-height: auto;
+  font-size: 14px;
+}
+.study-stage + p {
+  color: var(--accent);
+  text-align: center;
+  margin-bottom: 12px;
 }
 .frequency {
   font-weight: 600;
@@ -751,12 +860,14 @@ article .primary {
     padding: 15px;
   }
   .specimens button,
-  .rocks button {
+  .rocks button,
+  .landscape-grid button {
     font-size: 12px;
     gap: 6px;
   }
   .specimens,
-  .rocks {
+  .rocks,
+  .landscape-grid {
     gap: 5px;
   }
   .rocks button .lucide {
@@ -771,13 +882,20 @@ article .primary {
   }
 }
 @media (max-width: 370px) {
+  nav .plain {
+    padding-inline: 5px;
+  }
   .rocks button,
-  .specimens button {
+  .specimens button,
+  .landscape-grid button {
     font-size: 11px;
   }
   .specimen {
     width: 43px;
     height: 40px;
+  }
+  .landforms {
+    gap: 4px;
   }
 }
 .return-model {
@@ -811,7 +929,8 @@ article .primary {
     margin-bottom: 0;
   }
   .specimens button,
-  .rocks button {
+  .rocks button,
+  .landscape-grid button {
     gap: 5px;
     padding: 7px 0;
   }

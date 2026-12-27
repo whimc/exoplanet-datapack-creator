@@ -16,6 +16,7 @@ const sails = {
 }
 const sea = 10
 const rates = {
+  off: [0, 0, 0, 0],
   sparse: [2, 1, 1, 4],
   normal: [6, 3, 3, 12],
   dense: [14, 7, 8, 28],
@@ -24,6 +25,16 @@ const clamp = (n) => Math.max(0, Math.min(1, n))
 function mix(a, b, f) {
   const blend = (n) => Math.round(((a >> n) & 255) * (1 - f) + ((b >> n) & 255) * f)
   return (blend(16) << 16) | (blend(8) << 8) | blend(0)
+}
+
+// Thin bright ribbons separate cooler rafts of lava crust. The submerged
+// side of the model grades down to a much deeper orange.
+function lava(x, y, z, glint) {
+  const ripple = Math.sin(x * 0.92 - z * 0.43) + Math.cos(z * 0.69 + x * 0.31)
+  if (y < sea) return mix(0x9b1b12, 0xff751b, clamp(0.86 - (sea - y) * 0.12 + ripple * 0.14))
+  const cracks = Math.cos(x * 0.44 + ripple) + Math.sin(z * 0.6 - ripple * 0.4)
+  const heat = 1 - Math.abs(cracks) * 0.62
+  return mix(0xbf2b0c, 0xffdb50, clamp(heat * heat + glint))
 }
 
 export function sampleBlocks(type, rock, glass) {
@@ -57,6 +68,7 @@ export function buildPlanet({
   plant = 'sun_lens',
   formation = 'natural',
   frequency = 'scattered',
+  ocean = 'water',
   water = '#17dccb',
   exposeReef = false,
 } = {}) {
@@ -66,6 +78,7 @@ export function buildPlanet({
   const [short, tall] = sails[glass]
   const liquid = parseInt(water.slice(1), 16)
   const [lenses, fans, reeds, crystals] = rates[growth]
+  const dry = ocean === 'dry'
   let seed = 321
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const id = (x, y, z) => (x * N + z) * H + y
@@ -97,7 +110,10 @@ export function buildPlanet({
           dz = Math.abs(z - v)
         const long = variant ? dz : dx,
           wide = variant ? dx : dz
-        const d = formation === 'arches' ? Math.max(long - 6, wide - 2) : Math.hypot(dx, dz) - 3
+        const d =
+          formation === 'arches'
+            ? Math.max(long - 6, wide - 2)
+            : Math.hypot(dx, dz) - (formation === 'calderas' || formation === 'fins' ? 5 : 3)
         const blend = clamp((5 - d) / 5)
         relief = relief * (1 - blend) + (u + v < 30 ? 8 : 1) * blend
       }
@@ -134,6 +150,9 @@ export function buildPlanet({
         if (band > 5 && band < 5.8) color = vein
         if (y >= height - 3) color = substrate
         if (y === height) color = cap
+        if (ocean === 'lava' && coast >= 0 && coast < 3 && y > sea - 2) {
+          color = mix(color, 0xff6722, 0.42 * (1 - coast / 3))
+        }
         put(x, y, z, texture(color, high ? 0.14 : 0.11))
       }
 
@@ -149,7 +168,8 @@ export function buildPlanet({
         // Consume the same random numbers with or without water so revealing
         // the seabed never reshuffles the geology or growths.
         const color = texture(mix(filtered, 0xeaffff, shallow + glint), 0.046)
-        if (!exposeReef) put(x, y, z, color)
+        if (ocean === 'lava') put(x, y, z, lava(x, y, z, glint))
+        else if (!dry && !exposeReef) put(x, y, z, color)
       }
     }
   }
@@ -186,11 +206,17 @@ export function buildPlanet({
     [8, 7, 7],
     [29, 30, 4],
   ]
+  // With the basin drained, even a sparse population can colonize its floor.
+  if (dry) {
+    garden.splice(1, 0, [43, 43, 7])
+    garden.splice(3, 0, [50, 24, 4])
+    garden.splice(7, 0, [32, 48, 4], [49, 35, 7])
+  }
   let planted = 0
   for (const [x, z, stem] of garden) {
-    if (planted === lenses) break
+    if (plant === 'none' || planted === lenses) break
     const top = tops[x * N + z]
-    if (top < sea || sites.some(([u, v]) => Math.hypot(x - u, z - v) < 7)) continue
+    if ((!dry && top < sea) || sites.some(([u, v]) => Math.hypot(x - u, z - v) < 7)) continue
     place(plant, x, z, stem === 7 ? 1 : 0)
     planted++
   }
@@ -202,13 +228,14 @@ export function buildPlanet({
       const roll = random() * 256
       const length = 1 + Math.floor(random() * 3)
       const bud = [0xb683e1, 0xd3adff, 0x905acc][length - 1]
-      if (h >= sea && !blocks[id(x, y, z)]) {
+      if ((dry || h >= sea) && !blocks[id(x, y, z)]) {
         if (roll < reeds) {
+          if (blocks[id(x, y + length, z)] || blocks[id(x, y + length + 1, z)]) continue
           for (let i = 0; i < length; i++) put(x, y + i, z, short)
           put(x, y + length, z, 0x9352c2)
           put(x, y + length + 1, z, bud)
         } else if (roll < reeds + crystals) put(x, y, z, bud)
-      } else if (h <= sea - 5 && roll < fans) {
+      } else if (ocean === 'water' && plant !== 'none' && h <= sea - 5 && roll < fans) {
         const dx = length === 1 ? 0 : 1
         const dz = 1 - dx
         for (const [side, tier] of [

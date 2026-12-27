@@ -8,6 +8,22 @@ import {
   Check,
   Dices,
   Droplets,
+  Clock3,
+  Sun,
+  Sunset,
+  CloudFog,
+  Flame,
+  PawPrint,
+  Ghost,
+  Wind,
+  Sparkles,
+  CircleOff,
+  Bird,
+  Timer,
+  Hourglass,
+  Cloud,
+  DropletOff,
+  Flower2,
   Gem,
   Mountain,
   Sprout,
@@ -21,6 +37,8 @@ import {
 } from 'lucide-react'
 import { makePlanet, defaults, worlds } from './pack'
 import { formations, flora, frequencies } from './ecology'
+import { fauna } from './fauna'
+import { cycles, atmospheres } from './sky'
 import { buildPlanet, sampleBlocks } from './landscape'
 import { paint, surface } from './raster'
 import '@fontsource/jersey-10/latin.css'
@@ -37,6 +55,42 @@ const crystals = {
   magenta: ['Orchid', '#ff6bd0', '#9854f7'],
   orange: ['Amber', '#ff8d36', '#ffdb54'],
   lime: ['Lime', '#baec59', '#44ad68'],
+}
+const seas = {
+  water: ['Water', 'Water fills the basins. Change its color under Sky.'],
+  lava: ['Lava', 'Lava fills seas and low caves. Explore in Creative mode to avoid burns.'],
+  dry: ['Dry', 'Exposed seabeds become valleys. Deep underground lava can still form.'],
+}
+const icons = {
+  water: Waves,
+  lava: Flame,
+  dry: DropletOff,
+  none: CircleOff,
+  wildlife: Bird,
+  hostile: Ghost,
+  mixed: PawPrint,
+  clear: Sun,
+  glow: Sparkles,
+  spores: Flower2,
+  ash: CloudFog,
+  rapid: Timer,
+  normal: Clock3,
+  slow: Hourglass,
+  locked: Sunset,
+}
+function creatureHint({ creatures, ocean }) {
+  const habitat = { water: 'fish, nautiluses and glow squid', lava: 'striders', dry: '' }[ocean]
+  const wildlife =
+    ocean === 'lava' ? 'Goats, bats and striders' : habitat ? 'Goats, bats, ' + habitat : 'Goats and bats'
+  if (creatures === 'wildlife') return wildlife + ' can spawn here.'
+  if (creatures === 'mixed')
+    return wildlife + ' share this world with monsters. Peaceful difficulty keeps monsters away.'
+  return fauna[creatures][1]
+}
+const tabs = { Terrain: Mountain, Life: Sprout, Sky: Cloud }
+function canopy({ plant, growth }) {
+  if (growth === 'off') return 'No growth'
+  return plant === 'none' ? 'Crystals only' : flora[plant][0]
 }
 const pick = (a) => a[Math.floor(Math.random() * a.length)]
 function randomWorld() {
@@ -58,16 +112,22 @@ function randomWorld() {
     formation: pick(Object.keys(formations)),
     frequency: pick(Object.keys(frequencies)),
     plant: pick(Object.keys(flora)),
+    ocean: pick(Object.keys(seas)),
+    creatures: pick(Object.keys(fauna)),
+    air: pick(Object.keys(atmospheres)),
+    cycle: pick(Object.keys(cycles)),
   }
 }
 function Planet({ world }) {
   const ref = useRef(),
     drag = useRef()
-  const { sky, fog, water, rock, glass, growth, plant, formation, frequency } = world
+  const { sky, fog, water, rock, glass, growth, plant, formation, frequency, ocean, air, cycle } = world
   const [exposeReef, setExposeReef] = useState(false)
+  useEffect(() => setExposeReef(false), [ocean])
+  const reefLabel = exposeReef ? 'Show water' : growth === 'off' || plant === 'none' ? 'Hide water' : 'Reveal reef'
   const model = useMemo(
-    () => surface(buildPlanet({ rock, glass, growth, water, plant, formation, frequency, exposeReef })),
-    [rock, glass, growth, water, plant, formation, frequency, exposeReef],
+    () => surface(buildPlanet({ rock, glass, growth, water, plant, formation, frequency, ocean, exposeReef })),
+    [rock, glass, growth, water, plant, formation, frequency, ocean, exposeReef],
   )
   const [angle, setAngle] = useState(Math.PI / 4)
   const rotate = (d) => setAngle((a) => a + (d * Math.PI) / 4)
@@ -106,7 +166,7 @@ function Planet({ world }) {
     [],
   )
   return (
-    <div className="planet" id="model" style={{ '--sky': sky, '--fog': fog }}>
+    <div className="planet" id="model" data-cycle={cycle} data-air={air} style={{ '--sky': sky, '--fog': fog }}>
       <div className="stars">{stars}</div>
       <div className="planet-head">
         <span className="eyebrow">Terrain model</span>
@@ -134,21 +194,42 @@ function Planet({ world }) {
           if (e.key === 'ArrowRight') rotate(1)
         }}
       />
+      {air !== 'clear' && (
+        <div className="particles" aria-hidden="true">
+          {Array.from({ length: air === 'glow' ? 22 : air === 'spores' ? 48 : 80 }, (_, i) => (
+            <i
+              key={i}
+              style={{
+                left: ((i * 37.7) % 99) + '%',
+                top: 12 + ((i * 23.6) % 70) + '%',
+                animationDelay: -(i * 0.93) + 's',
+                animationDuration: 5 + (i % 6) + 's',
+              }}
+            />
+          ))}
+        </div>
+      )}
       <div className="model-footer">
         <div>
           <h2>{world.name.trim() || 'Untitled world'}</h2>
-          <p>{exposeReef ? 'Water hidden in preview' : flora[plant][0] + ' · ' + formations[formation][0]}</p>
+          <p>
+            {ocean === 'water' && exposeReef
+              ? 'Water hidden in preview'
+              : canopy(world) + ' · ' + formations[formation][0]}
+          </p>
         </div>
         <div className="rotation">
-          <button
-            className="seabed"
-            onClick={() => setExposeReef(!exposeReef)}
-            aria-label={exposeReef ? 'Show water' : 'Reveal reef'}
-            title={exposeReef ? 'Show water' : 'Reveal the reef below the water'}
-          >
-            <Waves />
-            <span>{exposeReef ? 'Show water' : 'Reveal reef'}</span>
-          </button>
+          {ocean === 'water' && (
+            <button
+              className="seabed"
+              onClick={() => setExposeReef(!exposeReef)}
+              aria-label={reefLabel}
+              title={exposeReef ? 'Show water' : 'Inspect the seabed'}
+            >
+              <Waves />
+              <span>{reefLabel}</span>
+            </button>
+          )}
           <button onClick={() => rotate(-1)} aria-label="Rotate left">
             <ArrowLeft />
           </button>
@@ -214,7 +295,58 @@ function Catalog({ label, icon, options, value, choose, children, rock, glass })
           </button>
         ))}
       </div>
-      <p aria-live="polite">{options[value][1]}</p>
+      <p aria-live="polite">
+        {options[value]?.[1] ??
+          'Choose a density for glass reeds and crystal clusters, or turn growth off for bare rock.'}
+      </p>
+    </div>
+  )
+}
+
+function Choices({ label, icon: Icon, options, value, choose, hint }) {
+  return (
+    <div className="group choices">
+      <h3>
+        <Icon />
+        {label}
+      </h3>
+      <div className="choices-grid" role="group" aria-label={label}>
+        {Object.entries(options).map(([id, [name]]) => {
+          const OptionIcon = icons[id]
+          return (
+            <button key={id} aria-pressed={value === id} onClick={() => choose(id)}>
+              <OptionIcon />
+              {name}
+            </button>
+          )
+        })}
+      </div>
+      <p aria-live="polite">{hint || options[value][1]}</p>
+    </div>
+  )
+}
+
+function Summary({ world, edit }) {
+  const { ocean, creatures, air, cycle } = world
+  return (
+    <div className="summary">
+      {[
+        ['Terrain', 'Oceans', ocean, seas[ocean][0]],
+        ['Life', 'Creatures', creatures, fauna[creatures][0]],
+        ['Sky', 'Atmosphere', air, atmospheres[air][0]],
+        ['Sky', 'Day length', cycle, cycles[cycle][0]],
+      ].map(([tab, label, id, value]) => {
+        const OptionIcon = icons[id]
+        return (
+          <button key={label} aria-label={'Edit ' + label.toLowerCase() + ', ' + value} onClick={() => edit(tab)}>
+            <OptionIcon />
+            <span>
+              <small>{label}</small>
+              {value}
+            </span>
+          </button>
+        )
+      })}
     </div>
   )
 }
@@ -268,12 +400,26 @@ function Instructions({ close, world, doExport }) {
             <X />
           </button>
         </div>
-        <p>
-          This standalone datapack replaces the Overworld in Minecraft Java 26.4.x with a single coastal biome.
-          You’ll find {world.plant === 'sun_lens' ? 'sun lenses' : flora[world.plant][0].toLowerCase() + 's'} amid
-          crystal reeds
-          {world.formation !== 'natural' && ' and stone ' + formations[world.formation][0].toLowerCase()}.
-        </p>
+        <p>This pack replaces the Overworld with a single biome in Minecraft Java 26.4.x.</p>
+        <div className="manifest">
+          <span>
+            {formations[world.formation][0]} ·{' '}
+            {world.ocean === 'dry' ? 'Dry basins' : seas[world.ocean][0] + ' seas'} · {canopy(world)}
+          </span>
+          <span>
+            {fauna[world.creatures][0]} · {atmospheres[world.air][0]} · {cycles[world.cycle][0]}
+          </span>
+        </div>
+        {world.ocean === 'lava' && <p>Lava can cover the spawn area and fill caves. Use Creative mode.</p>}
+        {world.cycle !== 'normal' && (
+          <p>
+            The pack{' '}
+            {world.cycle === 'locked'
+              ? 'sets and pauses the Overworld clock at dusk'
+              : 'sets the Overworld day to ' + cycles[world.cycle][0]}{' '}
+            each time it loads.
+          </p>
+        )}
         <ol>
           <li>
             Create a <b>new Default world</b> in Creative or Spectator mode. Leave Terralith and other world
@@ -283,13 +429,13 @@ function Instructions({ close, world, doExport }) {
             Under <b>More → Data Packs</b>, add the downloaded ZIP and enable it. Keep it zipped.
           </li>
           <li>
-            Try seed <b>321</b> near <b>X −32, Z 288</b> for a coast. Look for glowing plants on land and tide fans
-            under water.
+            Try seed <b>321</b> near <b>X −32, Z 288</b> for a view of the{' '}
+            {world.ocean === 'dry' ? 'basin' : 'coast'}. Use Spectator mode to explore underground.
           </li>
         </ol>
         <p>
-          The model shows sample shapes and colors. Minecraft chooses each site by terrain and seed. Normal
-          survival resources can be scarce.
+          The model shows sample shapes and colors. Terrain and seed affect placement. Light, difficulty and
+          terrain limit creature spawns. Survival resources can be scarce.
         </p>
         <button className="primary" disabled={!world.name.trim()} onClick={save}>
           {done ? (
@@ -319,6 +465,14 @@ function App() {
     } catch {}
     return defaults
   })
+  const [tab, setTab] = useState('Terrain')
+  const panel = useRef()
+  const showPanel = (name) => {
+    setTab(name)
+    if (window.matchMedia('(max-width: 945px)').matches || panel.current.getBoundingClientRect().top < 0)
+      panel.current.scrollIntoView({ block: 'start' })
+    panel.current.querySelector('[data-tab="' + name + '"]').focus({ preventScroll: true })
+  }
   const [modal, setModal] = useState(null)
   const [previous, setPrevious] = useState(null)
   useEffect(() => {
@@ -327,6 +481,9 @@ function App() {
     } catch {}
   }, [world])
   const set = (k, v) => setWorld((old) => ({ ...old, [k]: v }))
+  function choosePlant(plant) {
+    setWorld({ ...world, plant, growth: world.growth === 'off' ? 'normal' : world.growth })
+  }
   const replace = (w) => {
     setPrevious(world)
     setWorld(w)
@@ -355,6 +512,7 @@ function App() {
       <main className="wrap">
         <section>
           <Planet world={world} />
+          <Summary world={world} edit={showPanel} />
           <div className="line worlds">
             <h3>Starting worlds</h3>
             {previous && (
@@ -386,31 +544,8 @@ function App() {
               </button>
             ))}
           </div>
-          <div className="group climate">
-            <h3>
-              <Droplets />
-              Atmosphere & water
-            </h3>
-            <div className="colors">
-              {['sky', 'fog', 'water'].map((k) => (
-                <label key={k}>
-                  <span>{k}</span>
-                  <div className="color-well">
-                    <i style={{ background: world[k] }} />
-                    {world[k].toUpperCase()}
-                    <input
-                      type="color"
-                      aria-label={k + ' color'}
-                      value={world[k]}
-                      onChange={(e) => set(k, e.target.value)}
-                    />
-                  </div>
-                </label>
-              ))}
-            </div>
-          </div>
         </section>
-        <aside>
+        <aside ref={panel}>
           <label className="field">
             World name
             <span>
@@ -424,75 +559,160 @@ function App() {
               <Pencil />
             </span>
           </label>
-          <div className="group">
-            <h3>
-              <Layers />
-              Geology
-            </h3>
-            <div className="rocks">
-              {Object.entries(surfaceTypes).map(([k, [label]]) => (
-                <button key={k} aria-pressed={world.rock === k} onClick={() => set('rock', k)}>
-                  <Geology type={k} />
-                  {label}
-                  {world.rock === k && <Check />}
-                </button>
-              ))}
-            </div>
+          <div className="tabs" role="group" aria-label="World settings">
+            {Object.entries(tabs).map(([label, Icon]) => (
+              <button key={label} data-tab={label} aria-pressed={label === tab} onClick={() => setTab(label)}>
+                <Icon />
+                {label}
+              </button>
+            ))}
           </div>
-          <Catalog
-            label="Rock formations"
-            icon={<Mountain />}
-            options={formations}
-            value={world.formation}
-            choose={(v) => set('formation', v)}
-            rock={world.rock}
-            glass={world.glass}
-          >
-            {world.formation !== 'natural' && (
-              <label className="frequency">
-                Frequency
-                <select
-                  aria-label="Formation frequency"
-                  value={world.frequency}
-                  onChange={(e) => set('frequency', e.target.value)}
+          {tab === 'Terrain' && (
+            <>
+              <div className="group">
+                <h3>
+                  <Layers />
+                  Geology
+                </h3>
+                <div className="rocks">
+                  {Object.entries(surfaceTypes).map(([k, [label]]) => (
+                    <button key={k} aria-pressed={world.rock === k} onClick={() => set('rock', k)}>
+                      <Geology type={k} />
+                      {label}
+                      {world.rock === k && <Check />}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <Catalog
+                label="Rock formations"
+                icon={<Mountain />}
+                options={formations}
+                value={world.formation}
+                choose={(v) => set('formation', v)}
+                rock={world.rock}
+                glass={world.glass}
+              >
+                {world.formation !== 'natural' && (
+                  <label className="frequency">
+                    Frequency
+                    <select
+                      aria-label="Formation frequency"
+                      value={world.frequency}
+                      onChange={(e) => set('frequency', e.target.value)}
+                    >
+                      <option value="rare">Rare</option>
+                      <option value="scattered">Scattered</option>
+                      <option value="frequent">Frequent</option>
+                    </select>
+                  </label>
+                )}
+              </Catalog>
+              <Choices
+                label="Oceans"
+                icon={Waves}
+                options={seas}
+                value={world.ocean}
+                choose={(v) => set('ocean', v)}
+              />
+            </>
+          )}
+          {tab === 'Life' && (
+            <>
+              <Catalog
+                label="Plant life"
+                icon={<Sprout />}
+                options={flora}
+                value={world.growth === 'off' ? 'none' : world.plant}
+                choose={choosePlant}
+                rock={world.rock}
+                glass={world.glass}
+              >
+                <button
+                  className="no-plants"
+                  aria-pressed={world.plant === 'none' && world.growth !== 'off'}
+                  onClick={() => choosePlant('none')}
                 >
-                  <option value="rare">Rare</option>
-                  <option value="scattered">Scattered</option>
-                  <option value="frequent">Frequent</option>
-                </select>
-              </label>
-            )}
-          </Catalog>
-          <Catalog
-            label="Plant life"
-            icon={<Sprout />}
-            options={flora}
-            value={world.plant}
-            choose={(v) => set('plant', v)}
-            rock={world.rock}
-            glass={world.glass}
-          />
-          <div className="group">
-            <h3>
-              <Gem />
-              Crystal color & growth density
-            </h3>
-            <div className="crystals">
-              {Object.entries(crystals).map(([k, [label, a, b]]) => (
-                <button key={k} aria-pressed={world.glass === k} onClick={() => set('glass', k)}>
-                  <i style={{ background: 'linear-gradient(120deg,' + a + ' 49%,' + b + ' 50%)' }} />
-                  {label}
+                  Crystals only
                 </button>
-              ))}
-            </div>
-            <div className="density" role="group" aria-label="Plant and crystal density">
-              {['sparse', 'normal', 'dense'].map((k) => (
-                <button key={k} aria-pressed={world.growth === k} onClick={() => set('growth', k)}>
-                  {k}
-                </button>
-              ))}
-            </div>
-          </div>
+              </Catalog>
+              <div className="group">
+                <h3>
+                  <Gem />
+                  Crystal color & growth density
+                </h3>
+                <div className="crystals">
+                  {Object.entries(crystals).map(([k, [label, a, b]]) => (
+                    <button
+                      key={k}
+                      disabled={world.growth === 'off'}
+                      aria-pressed={world.glass === k}
+                      onClick={() => set('glass', k)}
+                    >
+                      <i style={{ background: 'linear-gradient(120deg,' + a + ' 49%,' + b + ' 50%)' }} />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="density" role="group" aria-label="Plant and crystal density">
+                  {['off', 'sparse', 'normal', 'dense'].map((k) => (
+                    <button key={k} aria-pressed={world.growth === k} onClick={() => set('growth', k)}>
+                      {k[0].toUpperCase() + k.slice(1)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <Choices
+                label="Creatures"
+                icon={PawPrint}
+                options={fauna}
+                value={world.creatures}
+                choose={(v) => set('creatures', v)}
+                hint={creatureHint(world)}
+              />
+            </>
+          )}
+          {tab === 'Sky' && (
+            <>
+              <Choices
+                label="Atmosphere"
+                icon={Wind}
+                options={atmospheres}
+                value={world.air}
+                choose={(v) => set('air', v)}
+              />
+              <Choices
+                label="Day length"
+                icon={Clock3}
+                options={cycles}
+                value={world.cycle}
+                choose={(v) => set('cycle', v)}
+              />
+              <div className="group climate">
+                <h3>
+                  <Droplets />
+                  {world.ocean === 'water' ? 'Sky, fog & water colors' : 'Sky & fog colors'}
+                </h3>
+                <div className="colors">
+                  {(world.ocean === 'water' ? ['sky', 'fog', 'water'] : ['sky', 'fog']).map((k) => (
+                    <label key={k}>
+                      <span>{k}</span>
+                      <div className="color-well">
+                        <i style={{ background: world[k] }} />
+                        {world[k].toUpperCase()}
+                        <input
+                          type="color"
+                          aria-label={k + ' color'}
+                          value={world[k]}
+                          onChange={(e) => set(k, e.target.value)}
+                        />
+                      </div>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
           <button
             className="return-model"
             onClick={() => document.getElementById('model').scrollIntoView({ block: 'center' })}

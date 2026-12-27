@@ -1,5 +1,8 @@
 import { strToU8, zipSync } from 'fflate'
 import { flora, formations, frequencies, specimen } from './ecology.js'
+import { oceanSettings } from './oceans.js'
+import { spawnAttributes } from './fauna.js'
+import { airAttributes, clockCommands } from './sky.js'
 
 export const defaults = {
   name: 'Glass Tide',
@@ -12,11 +15,16 @@ export const defaults = {
   formation: 'natural',
   frequency: 'scattered',
   plant: 'sun_lens',
+  creatures: 'wildlife',
+  ocean: 'water',
+  air: 'glow',
+  cycle: 'normal',
 }
 
 export const worlds = [
   defaults,
   {
+    ...defaults,
     name: 'Ember Dunes',
     rock: 'sandstone',
     glass: 'orange',
@@ -29,6 +37,7 @@ export const worlds = [
     plant: 'ember_aloe',
   },
   {
+    ...defaults,
     name: 'Polar Bloom',
     rock: 'ice',
     glass: 'magenta',
@@ -41,6 +50,7 @@ export const worlds = [
     plant: 'veil_tree',
   },
   {
+    ...defaults,
     name: 'Pollen Moon',
     rock: 'end_stone',
     glass: 'lime',
@@ -51,6 +61,75 @@ export const worlds = [
     formation: 'tables',
     frequency: 'rare',
     plant: 'halo_fern',
+    air: 'spores',
+  },
+  {
+    ...defaults,
+    name: 'Cinder Rift',
+    rock: 'basalt',
+    glass: 'orange',
+    sky: '#421e4f',
+    fog: '#fa572b',
+    water: '#fc9738',
+    growth: 'normal',
+    formation: 'calderas',
+    frequency: 'frequent',
+    plant: 'bell_cap',
+    creatures: 'mixed',
+    ocean: 'lava',
+    air: 'ash',
+    cycle: 'locked',
+  },
+  {
+    ...defaults,
+    name: 'Copper Gale',
+    rock: 'sandstone',
+    glass: 'lime',
+    sky: '#127788',
+    fog: '#ffdf9b',
+    water: '#c0582d',
+    growth: 'sparse',
+    formation: 'fins',
+    frequency: 'scattered',
+    plant: 'copper_palm',
+    creatures: 'wildlife',
+    ocean: 'dry',
+    air: 'clear',
+    cycle: 'rapid',
+  },
+  {
+    ...defaults,
+    name: 'Prism Vale',
+    rock: 'ice',
+    glass: 'magenta',
+    sky: '#602995',
+    fog: '#ffc6ef',
+    water: '#537dfa',
+    growth: 'dense',
+    formation: 'geodes',
+    frequency: 'frequent',
+    plant: 'star_lily',
+    creatures: 'none',
+    ocean: 'water',
+    air: 'glow',
+    cycle: 'slow',
+  },
+  {
+    ...defaults,
+    name: 'Ion Spiral',
+    rock: 'end_stone',
+    glass: 'cyan',
+    sky: '#152157',
+    fog: '#50badd',
+    water: '#8b63fa',
+    growth: 'normal',
+    formation: 'helix',
+    frequency: 'scattered',
+    plant: 'coil_vine',
+    creatures: 'hostile',
+    ocean: 'dry',
+    air: 'spores',
+    cycle: 'locked',
   },
 ]
 
@@ -79,6 +158,7 @@ const geology = {
 }
 const tallGlass = { cyan: 'magenta', magenta: 'purple', orange: 'yellow', lime: 'green' }
 const densities = {
+  off: {},
   sparse: { sun_lens: 0.25, tide_fan: 1, glass_reed: 1, seed_crystal: 4 },
   normal: { sun_lens: 0.5, tide_fan: 3, glass_reed: 3, seed_crystal: 12 },
   dense: { sun_lens: 2, tide_fan: 7, glass_reed: 8, seed_crystal: 28 },
@@ -88,10 +168,13 @@ const reef = (name) => 'glass_tide:' + name
 const biome = reef('littoral')
 
 export function makePlanet(options = {}) {
-  const { name, sky, fog, water, rock, glass, growth, formation, frequency, plant } = {
-    ...defaults,
-    ...options,
-  }
+  const { name, sky, fog, water, rock, glass, growth, formation, frequency, plant, creatures, ocean, air, cycle } =
+    {
+      ...defaults,
+      ...options,
+    }
+  if (![rock, glass, growth, formation, frequency, plant, air, cycle].every((item) => typeof item === 'string'))
+    throw new Error('Choose a valid planet configuration.')
   if (typeof name !== 'string') throw new Error('Choose a valid planet name.')
   if (![sky, fog, water].every((c) => /^#[0-9a-f]{6}$/i.test(c)))
     throw new Error('Choose a valid sky, fog and water color.')
@@ -101,7 +184,7 @@ export function makePlanet(options = {}) {
   if (
     !Object.hasOwn(formations, formation) ||
     !Object.hasOwn(frequencies, frequency) ||
-    !Object.hasOwn(flora, plant)
+    (plant !== 'none' && !Object.hasOwn(flora, plant))
   ) {
     throw new Error('Choose a valid landform, frequency and plant species.')
   }
@@ -129,19 +212,26 @@ export function makePlanet(options = {}) {
       id: 'glass_tide',
       min_format: 129,
       max_format: 129,
-      description: (name.trim() || defaults.name) + ' • ' + flora[plant][0] + ' coast, Java 26.4.x',
+      description:
+        (name.trim() || defaults.name) + ' • ' + formations[formation][0] + ' • ' + ocean + ' • Java 26.4.x',
     },
   })
   put('data/minecraft/dimension/overworld.json', {
     type: mc('overworld'),
     generator: {
       type: mc('noise'),
-      settings: mc('overworld'),
+      settings: oceanSettings(ocean, put),
       biome_source: { type: mc('fixed'), biome },
     },
   })
 
-  // Reuse the game's terrain, oceans, caves, bedrock and ore-vein logic. Replace
+  const clock = clockCommands(cycle)
+  if (clock) {
+    put('data/minecraft/tags/function/load.json', { values: [reef('rotation')] })
+    documents['data/glass_tide/function/rotation.mcfunction'] = strToU8(clock)
+  }
+
+  // Reuse the game's terrain, caves and bedrock. Replace
   // the surface layer with three belts of rock cut by narrow seams of salt.
   const block = (name) => ({ type: mc('block'), result_state: mc(name) })
   const when = (if_true, then_run) => ({ type: mc('condition'), if_true, then_run })
@@ -196,6 +286,9 @@ export function makePlanet(options = {}) {
   })
   const check = (predicate) => ({ type: mc('block_predicate_filter'), predicate })
   const floor = [...new Set(geology[rock])]
+  if (creatures === 'wildlife' || creatures === 'mixed') {
+    put('data/minecraft/tags/block/goats_spawnable_on.json', { values: floor.map(mc) })
+  }
   const growths = []
   function grow(name, feature, medium, height, density = densities[growth][name]) {
     const id = reef(name)
@@ -270,7 +363,7 @@ export function makePlanet(options = {}) {
             {
               ...column('air', layer(4, blocks[0])),
               direction: 'down',
-              allowed_placement: matches(['air', 'water'], 1),
+              allowed_placement: matches(ocean === 'dry' ? 'air' : ['air', ocean], 1),
             },
             offset(x, 1, z),
           ),
@@ -334,59 +427,56 @@ export function makePlanet(options = {}) {
     }
     return overlay(parts)
   }
-  if (plant !== 'sun_lens') growShape(plant, false, densities[growth].sun_lens)
-  else
-    grow(
-      'sun_lens',
-      choose(lantern(4, shortPane, 'pearlescent_froglight'), lantern(7, tallPane, 'verdant_froglight')),
-      'air',
-      10,
-    )
-
-  // Sparse luminous sea fans with a central spine and asymmetric side branches.
-  function fan(dx, dz) {
-    const branch = (height) =>
-      column(
-        'water',
-        layer(height, 'prismarine'),
-        layer(1, 'sea_lantern'),
-        layer(1, shard('amethyst_cluster', true)),
+  if (growth !== 'off') {
+    if (plant !== 'none' && plant !== 'sun_lens') growShape(plant, false, densities[growth].sun_lens)
+    else if (plant === 'sun_lens')
+      grow(
+        'sun_lens',
+        choose(lantern(4, shortPane, 'pearlescent_froglight'), lantern(7, tallPane, 'verdant_froglight')),
+        'air',
+        10,
       )
-    return overlay([
-      placed(branch(3)),
-      placed(branch(1), offset(dx, 1, dz), check(matches('water'))),
-      placed(branch(2), offset(-dx, 1, -dz), check(matches('water'))),
-    ])
-  }
-  grow('tide_fan', choose(fan(1, 0), fan(0, 1), fan(-1, 0), fan(0, -1)), 'water', 5)
 
-  // Glinting low growth and young, slender stems fill the space between lenses.
-  grow(
-    'glass_reed',
-    column(
+    // Sparse luminous sea fans with a central spine and asymmetric side branches.
+    function fan(dx, dz) {
+      const branch = (height) =>
+        column(
+          'water',
+          layer(height, 'prismarine'),
+          layer(1, 'sea_lantern'),
+          layer(1, shard('amethyst_cluster', true)),
+        )
+      return overlay([
+        placed(branch(3)),
+        placed(branch(1), offset(dx, 1, dz), check(matches('water'))),
+        placed(branch(2), offset(-dx, 1, -dz), check(matches('water'))),
+      ])
+    }
+    if (ocean === 'water' && plant !== 'none')
+      grow('tide_fan', choose(fan(1, 0), fan(0, 1), fan(-1, 0), fan(0, -1)), 'water', 5)
+
+    // Glinting low growth and young, slender stems fill the space between lenses.
+    grow(
+      'glass_reed',
+      column(
+        'air',
+        layer(uniform(1, 3), shortPane),
+        layer(1, 'amethyst_block'),
+        layer(1, shard('amethyst_cluster')),
+      ),
       'air',
-      layer(uniform(1, 3), shortPane),
-      layer(1, 'amethyst_block'),
-      layer(1, shard('amethyst_cluster')),
-    ),
-    'air',
-    5,
-  )
-  grow(
-    'seed_crystal',
-    choose(
-      simple(shard('medium_amethyst_bud')),
-      simple(shard('large_amethyst_bud')),
-      simple(shard('amethyst_cluster')),
-    ),
-    'air',
-    1,
-  )
-
-  const spawns = {
-    water_ambient: [{ type: mc('tropical_fish'), count: 5, weight: 8 }],
-    water_creature: [{ type: mc('nautilus'), count: 1, weight: 3 }],
-    underground_water_creature: [{ type: mc('glow_squid'), count: 3, weight: 7 }],
+      5,
+    )
+    grow(
+      'seed_crystal',
+      choose(
+        simple(shard('medium_amethyst_bud')),
+        simple(shard('large_amethyst_bud')),
+        simple(shard('amethyst_cluster')),
+      ),
+      'air',
+      1,
+    )
   }
   put('data/glass_tide/worldgen/biome/littoral.json', {
     attributes: {
@@ -394,14 +484,8 @@ export function makePlanet(options = {}) {
       'minecraft:visual/fog_color': fog,
       'minecraft:visual/water_fog_color': waterFog,
       'minecraft:visual/cloud_color': '#bf' + fog.slice(1),
-      'minecraft:visual/ambient_particles': {
-        modifier: 'append',
-        argument: [{ particle: { type: mc('end_rod') }, probability: 0.0015 }],
-      },
-      'minecraft:gameplay/natural_mob_spawns': {
-        modifier: 'overlay',
-        argument: { spawn_costs: {}, spawns_by_category: spawns },
-      },
+      ...airAttributes(air),
+      ...spawnAttributes(creatures, ocean),
     },
     has_precipitation: false,
     temperature: 0.85,

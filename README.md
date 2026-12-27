@@ -2,28 +2,51 @@
 
 **[Open Exoplanet Lab](https://whimc.github.io/exoplanet-datapack-creator/)** · [Download the offline editor](https://github.com/whimc/exoplanet-datapack-creator/raw/refs/heads/main/docs/index.html)
 
-Design an alien coast, explore a rotating model and export a single-biome Overworld for **Minecraft Java Edition 26.4.x**. The editor runs in your browser. It remembers your last design locally, and needs no Minecraft mods or external services.
+Build a world for **Minecraft Java Edition 26.4.x**. Choose a planet, rotate the terrain and export a single-biome Overworld as a datapack. Everything runs in your browser. The editor remembers your last design locally.
 
-![Ember Dunes with sandstone arches, ember aloes and rose-colored water](docs/ember-dunes.png)
+![Cinder Rift with stone calderas, orange bell caps and a sea of lava](docs/cinder-rift.png)
 
-## Make a world
+## Pick a starting world
 
-Pick a starting world or use **Randomize**. Try growing veil trees under stone arches, then switch to ice and increase the formation frequency. Drag the model to inspect the canopy. **Reveal reef** hides water in the preview so you can see the tide fans. The exported planet keeps its ocean.
+| World | Terrain | Plant | Oceans | Creatures | Atmosphere | Day length |
+| --- | --- | --- | --- | --- | --- | --- |
+| Glass Tide | Natural basalt cliffs | Sun lens | Water | Wildlife | Glow | 20 min |
+| Ember Dunes | Sandstone arches | Ember aloe | Water | Wildlife | Glow | 20 min |
+| Polar Bloom | Ice spires | Veil tree | Water | Wildlife | Glow | 20 min |
+| Pollen Moon | End stone tables | Halo fern | Water | Wildlife | Spores | 20 min |
+| Cinder Rift | Basalt calderas | Bell cap | Lava | Mixed | Ash | Fixed dusk |
+| Copper Gale | Sandstone fins | Copper palm | Dry | Wildlife | Clear | 5 min |
+| Prism Vale | Split geodes in ice | Star lily | Water | None | Glow | 80 min |
+| Ion Spiral | End stone helices | Coil vine | Dry | Monsters | Spores | Fixed dusk |
 
-| Starting world | Landforms | Plant life |
-| --- | --- | --- |
-| Glass Tide | Basalt cliffs and blackstone beaches follow the natural terrain. | Sun lenses carry four glass sails and an amethyst crown around a froglight. |
-| Ember Dunes | Layered sandstone arches have openings wide enough to walk through. | Ember aloes spread red, fleshy leaves from a short crimson stem. Shroomlights mark their tips. |
-| Polar Bloom | Pale needles of ice stand in uneven clusters. | Veil trees rise above the ice on warped stems. Fronds hang from a luminous canopy. |
-| Pollen Moon | Slender columns support wide tables of end stone and purpur. | Halo ferns curl into upright rings with ochre light pods on both sides. |
+Drag the model or use the arrow keys to rotate it. Click any readout below the model to jump to its settings. **Randomize** creates a fresh combination. **Undo** restores the world you had before switching templates or randomizing.
+
+- **Terrain** sets the rock palette, the shape and frequency of formations, and the liquid that fills basins. **Reveal reef** hides water only in the preview. **Dry** exposes the seabed in the exported world.
+- **Life** sets the main plant, crystal colors, growth density and creature population. **Crystals only** keeps glass reeds and amethyst clusters. **Off** removes all custom growth, including underwater fans. Use **None** under Creatures for a quiet world.
+- **Sky** sets the sky, fog and water colors, airborne particles, visibility and day length. Try **Fixed dusk** to model the twilight zone of a tidally locked world.
+
+<details>
+<summary>See the plant catalog and creature controls</summary>
+
+![Ember Dunes with ember aloes and the eight plant choices](docs/ember-dunes.png)
+
+</details>
+
+## How the settings work
+
+**Oceans.** Water uses Minecraft’s ordinary aquifers. Lava and dry modes replace them with lava or air below sea level. On lava planets, caves can flood and the spawn area can be dangerous. Deep lava can still form on dry planets.
+
+**Life.** Plants are structures made from vanilla blocks. Wildlife allows goats on the planet’s rocks and bats in caves. Water adds tropical fish, nautiluses and glow squid. Lava adds striders. Monsters allows zombies, spiders, skeletons and endermen. Mixed combines both groups. Difficulty, terrain, light and population limits affect actual spawns. None disables natural biome spawns and patrols. Structures, special events and commands can still introduce mobs.
+
+**Atmosphere and time.** Glow adds points of light. Spores and Ash add particles and set fog end distances of 136 and 72 blocks. Client settings can reduce visibility further. The standard 20-minute cycle leaves the clock alone. Other cycles use a load function to adjust the Overworld clock each time the pack loads. Fast and slow days run at 4× and ¼× speed. Fixed dusk pauses the clock at 12,600 ticks. To restore normal time after disabling a custom cycle, run `/time of minecraft:overworld resume` and `/time of minecraft:overworld rate 1` with commands enabled.
 
 ## Visit your planet
 
 1. Export the datapack and create a **new Default world** in Java 26.4.x. Creative or Spectator mode works well for exploring.
 2. Under **More → Data Packs**, enable the downloaded ZIP alongside vanilla. Keep the ZIP intact. Enable one planet per world and leave Terralith and other world generation packs disabled.
-3. Try seed `321` around **X −32, Z 288**. In Spectator mode with commands enabled, use `/tp @s -32 114 288` for an aerial view. Look for branching tide fans underwater and try nighttime to see their lights.
+3. Try seed `321` around **X −32, Z 288**. In Spectator mode with commands enabled, use `/tp @s -32 114 288` for an aerial view.
 
-The sample coast shows what each setting changes. Minecraft supplies the actual terrain, oceans and caves, so the seed and available space determine where formations appear. Every planet includes glass reeds, low amethyst buds and submerged prismarine fans. The plants are static structures made of vanilla blocks. They use those blocks’ normal light and drops. Ordinary forests and some Survival resources can be scarce. The Nether and End retain their usual generators.
+The model illustrates terrain, color and growth. The game uses your seed and the space available at each site. Use Creative mode on lava worlds. Survival resources such as ordinary trees can be scarce. The Nether and End retain their usual generators.
 
 ## Build and test
 
@@ -36,42 +59,38 @@ Use Node.js 22.12 or newer. Run `npm ci` to install dependencies.
 
 ## Generate a pack
 
-[pack.js](src/pack.js) exports `makePlanet(options)`, which returns the complete ZIP as a Uint8Array, and `worlds`, the four starting configurations. All packs use the biome ID `glass_tide:littoral` and replace the Overworld. [build.mjs](src/build.mjs) reproduces the default Glass Tide ZIP.
+[pack.js](src/pack.js) exports `makePlanet(options)`, which returns the complete ZIP as a Uint8Array, and `worlds`, the eight starting configurations. All packs use the biome ID `glass_tide:littoral` and replace the Overworld. [build.mjs](src/build.mjs) reproduces the default Glass Tide ZIP.
 
 | Option | Accepted values | Effect |
 | --- | --- | --- |
 | `name` | Text | Pack description |
 | `sky`, `fog`, `water` | Hex colors such as `#57409b` | Sky, fog, clouds, water and underwater haze |
 | `rock` | `basalt`, `sandstone`, `ice`, `end_stone` | Uplands, coast, substrate, seabed, seams and formations |
-| `formation` | `natural`, `arches`, `spires`, `tables` | Natural terrain alone or an additional rock feature |
-| `frequency` | `rare`, `scattered`, `frequent` | One formation attempt per eight chunks, two chunks or chunk on average, when enabled |
-| `plant` | `sun_lens`, `ember_aloe`, `veil_tree`, `halo_fern` | Main terrestrial plant |
+| `formation` | `natural`, `arches`, `spires`, `tables`, `calderas`, `fins`, `geodes`, `helix` | Natural terrain alone or an additional rock feature |
+| `frequency` | `rare`, `scattered`, `frequent` | On average, one attempt every eight chunks, every two chunks or every chunk |
+| `plant` | `sun_lens`, `ember_aloe`, `veil_tree`, `halo_fern`, `bell_cap`, `copper_palm`, `star_lily`, `coil_vine`, `none` | Main terrestrial plant |
 | `glass` | `cyan`, `magenta`, `orange`, `lime` | Reeds and, where selected, paired sun lens colors |
-| `growth` | `sparse`, `normal`, `dense` | Plant, fan, reed and crystal placement rates |
+| `growth` | `off`, `sparse`, `normal`, `dense` | Plant, fan, reed and crystal placement rates |
+| `ocean` | `water`, `lava`, `dry` | Ocean fill and aquifers |
+| `creatures` | `none`, `wildlife`, `hostile`, `mixed` | Natural spawn tables and patrols |
+| `air` | `clear`, `glow`, `spores`, `ash` | Ambient particles and fog distance |
+| `cycle` | `rapid`, `normal`, `slow`, `locked` | Five, twenty or eighty minutes per full cycle, or fixed dusk |
 
-[ecology.js](src/ecology.js) describes the shapes used for the model, selection icons and world generation. The three rock forms and three new plants compile into runs of vanilla block columns. Minecraft chooses between two variants per type. Clearance tests reject blocked sites. The rock supports extend down through small changes in elevation and require solid ground underneath. The original sun lenses and tide fans use their own column and overlay features.
+[ecology.js](src/ecology.js) describes the shapes used for the model, selection icons and world generation. Seven rock forms and seven plants compile into runs of vanilla block columns. Minecraft chooses between two variants per type. Clearance tests reject blocked sites. The rock supports extend down through small changes in elevation and require solid ground underneath. The original sun lenses and tide fans use their own column and overlay features.
 
 ## Verification
 
-Run `npm test` from this folder with the project dependencies installed. Tests cover the four starting worlds, all 48 rock, glass and growth combinations, independent species and formation choices, connected shapes, and agreement between the miniature and compiled columns on level ground.
+The Node tests check independent settings, connected block shapes, preview geometry, spawn categories and ZIP contents. The browser tests download all eight templates offline, compare them with the generator and check editing on six screen widths.
 
-[VerifyGlassTide.java](tests/VerifyGlassTide.java) checks a generated ZIP against the official Java 26.4.1 classes offline. Each of the four starting packs returned the expected biome across 49,923 samples. Minecraft's own material evaluator and feature placer produced the expected surface layers, rock footprints, species and reef on simulated land and water. This checks feature placement on controlled surfaces. Lighting, placement frequency across full worlds and gameplay have not been inspected in a running client.
+The optional Java checks use [Minecraft 26.4.1](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-4-1) and JDK 25. [VerifyGlassTide.java](tests/VerifyGlassTide.java) resolves 49,923 biome samples per pack, checks placement on controlled surfaces and parses the clock functions. [VerifyOceans.java](tests/VerifyOceans.java) checks 9,801 terrain columns across three seeds. These checks run offline without creating a save or starting a server. They do not simulate clock ticks, live mob populations or a client playthrough.
 
-### Repeat the Java check
-
-With JDK 25 and the [official Java 26.4.1 server JAR](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-4-1), run these commands from this folder on macOS or Linux. Set the server JAR path to your download. This runs no server and creates no save.
+To repeat the Java checks on macOS or Linux, run the following from the project folder with the official server JAR at the path shown.
 
 ```sh
 work=$(mktemp -d)
 unzip -qj "$HOME/Downloads/server.jar" 'META-INF/versions/*.jar' 'META-INF/libraries/*.jar' -d "$work/lib"
-mkdir "$work/packs"
-npm run example
-cp src/Glass-Tide-26.4.zip "$work/packs/"
-verifier="$PWD/tests/VerifyGlassTide.java"
-(cd "$work" && java -Xmx1024m -cp "$work/lib/*" "$verifier" packs)
+MC_26_4_CLASSPATH="$work/lib/*" npm test
 ```
-
-For another configuration, replace the temporary ZIP under the same filename and pass the rock, glass, formation and species identifiers after `packs`. The four tested combinations were `basalt cyan natural sun_lens`, `sandstone orange arches ember_aloe`, `ice magenta spires veil_tree` and `end_stone lime tables halo_fern`.
 
 ## Credits
 

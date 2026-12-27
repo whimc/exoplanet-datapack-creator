@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { readFileSync, existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { makePlanet, worlds } from '../src/pack.js'
 import { unzipSync, strFromU8 } from 'fflate'
 
 const button = (page, name) => page.getByRole('button', { name, exact: true })
@@ -27,10 +28,12 @@ test('Exoplanet Lab previews and exports edits offline', async ({ page, context 
   await name.fill('Two Suns')
   await click(page, 'Ice')
   await click(page, 'Spires')
-  await click(page, 'Veil tree')
   await page.getByLabel('Formation frequency').selectOption('frequent')
+  await click(page, 'Life')
+  await click(page, 'Veil tree')
   await click(page, 'Lime')
   await page.locator('.density button').last().click()
+  await click(page, 'Sky')
   await page.getByLabel('sky color').fill('#102030')
   await click(page, 'Randomize')
   await click(page, 'Undo')
@@ -57,4 +60,79 @@ test('Exoplanet Lab previews and exports edits offline', async ({ page, context 
   expect(strFromU8(zip[reef + 'feature/veil_tree.json'])).toContain('minecraft:warped_stem')
   expect(json(reef + 'placed_feature/spires.json').placement[0].count).toBe(1)
   expect(json(reef + 'placed_feature/veil_tree.json').placement[0].count).toBe(2)
+})
+
+async function exported(page) {
+  await page.locator('header .primary').click()
+  const waiting = page.waitForEvent('download')
+  await click(page, 'Download datapack')
+  const result = readFileSync(await (await waiting).path())
+  await click(page, 'Close')
+  return result
+}
+
+test('all eight template buttons export the matching world while offline', async ({ page, context }) => {
+  await context.setOffline(true)
+  await page.goto(pathToFileURL('docs/index.html').href)
+  const errors = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  await expect(page.locator('.presets button')).toHaveCount(8)
+  for (const world of worlds) {
+    await click(page, world.name)
+    await expect(page.getByLabel('World name')).toHaveValue(world.name)
+    await expect(page.locator('.planet')).toHaveAttribute('data-air', world.air)
+    await expect(page.locator('.planet')).toHaveAttribute('data-cycle', world.cycle)
+    await expect(page.locator('.seabed')).toHaveCount(world.ocean === 'water' ? 1 : 0)
+    const archive = await exported(page)
+    // Compare contents without depending on the local time zone of the ZIP writer.
+    expect(unzipSync(archive)).toEqual(unzipSync(makePlanet(world)))
+  }
+  expect(errors).toEqual([])
+})
+
+test('edit a lifeless world on mobile, switch the liquid and restore growth', async ({ page, context }) => {
+  await context.setOffline(true)
+  await page.setViewportSize({ width: 360, height: 760 })
+  await page.goto(pathToFileURL('docs/index.html').href)
+  await click(page, 'Copper Gale')
+  await click(page, 'Lava')
+  await click(page, 'Helix')
+  await click(page, 'Edit creatures, Wildlife')
+  await click(page, 'None')
+  await click(page, 'Crystals only')
+  await click(page, 'Off')
+  await click(page, 'Sky')
+  await click(page, 'Ash')
+  await click(page, 'Fixed dusk')
+  await expect(page.getByLabel('water color')).toHaveCount(0)
+  await page.reload()
+  const expected = {
+    ...worlds.find((w) => w.name === 'Copper Gale'),
+    ocean: 'lava',
+    formation: 'helix',
+    creatures: 'none',
+    plant: 'none',
+    growth: 'off',
+    air: 'ash',
+    cycle: 'locked',
+  }
+  expect(unzipSync(await exported(page))).toEqual(unzipSync(makePlanet(expected)))
+  await click(page, 'Water')
+  await click(page, 'Life')
+  await click(page, 'Coil vine')
+  await click(page, 'Mixed')
+  await click(page, 'Sky')
+  await expect(page.getByLabel('water color')).toBeVisible()
+  expect(unzipSync(await exported(page))).toEqual(
+    unzipSync(
+      makePlanet({ ...expected, ocean: 'water', creatures: 'mixed', growth: 'normal', plant: 'coil_vine' }),
+    ),
+  )
+  for (const width of [320, 360, 390, 768, 960, 1280]) {
+    await page.setViewportSize({ width, height: 760 })
+    for (const tab of ['Terrain', 'Life', 'Sky']) {
+      await click(page, tab)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    }
+  }
 })

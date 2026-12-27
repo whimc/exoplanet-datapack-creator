@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "node scripts/build.mjs",
     "example": "node src/build.mjs",
-    "test": "node --test src/pack.test.js",
+    "test": "node --test src/pack.test.js tests/*.test.js",
     "test:ui": "playwright test"
   },
   "dependencies": {

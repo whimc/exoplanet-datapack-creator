@@ -8,7 +8,12 @@ import { flora, formations, frequencies, specimen } from './ecology.js'
 
 function open(options) {
   const zip = unzipSync(makePlanet(options))
-  return Object.fromEntries(Object.entries(zip).map(([key, value]) => [key, JSON.parse(strFromU8(value))]))
+  return Object.fromEntries(
+    Object.entries(zip).map(([key, value]) => [
+      key,
+      key.endsWith('.mcfunction') ? strFromU8(value) : JSON.parse(strFromU8(value)),
+    ]),
+  )
 }
 
 test('all 48 material, glass and growth combinations change world generation', () => {
@@ -17,7 +22,7 @@ test('all 48 material, glass and growth combinations change world generation', (
     for (const glass of ['cyan', 'magenta', 'orange', 'lime']) {
       for (const growth of ['sparse', 'normal', 'dense']) {
         const files = open({ rock, glass, growth })
-        assert.equal(Object.keys(files).length, 13)
+        assert.equal(Object.keys(files).length, 14)
         delete files['pack.mcmeta']
         distinct.add(JSON.stringify(files))
 
@@ -69,26 +74,39 @@ test('colors, title, defaults and input validation', () => {
 
 const folder = 'data/glass_tide/worldgen/'
 
-test('each starting world exports its own landforms, canopy and submerged reef', () => {
+test('each starting world exports its own landforms, canopy and environment', () => {
+  assert.equal(worlds.length, 8)
+  assert.deepEqual(new Set(worlds.map((w) => w.plant)), new Set(Object.keys(flora)))
+  assert.deepEqual(new Set(worlds.map((w) => w.formation)), new Set(Object.keys(formations)))
   const worldsSeen = new Set()
   for (const world of worlds) {
     const files = open(world)
     const { features } = files[folder + 'biome/littoral.json']
     const ids = features[9].map((id) => id.split(':')[1])
     const expected = [world.plant, 'tide_fan', 'glass_reed', 'seed_crystal']
+    if (world.ocean !== 'water') expected.splice(1, 1)
     if (world.formation !== 'natural') expected.unshift(world.formation)
     assert.deepEqual(ids, expected)
-    assert.equal(Object.keys(files).length, 5 + ids.length * 2)
+    const goats = ['mixed', 'wildlife'].includes(world.creatures)
+    assert.equal(
+      Object.keys(files).length,
+      5 + ids.length * 2 + Number(goats) + Number(world.ocean !== 'water') + (world.cycle === 'normal' ? 0 : 2),
+    )
+    const rocks = files['data/minecraft/tags/block/goats_spawnable_on.json']
+    assert.equal(Boolean(rocks), goats)
+    if (goats) assert.ok(rocks.values.every((v) => /^minecraft:[a-z_]+$/.test(v)))
     for (const id of ids) {
       assert.ok(files[folder + 'feature/' + id + '.json'])
       assert.equal(files[folder + 'placed_feature/' + id + '.json'].feature, 'glass_tide:' + id)
     }
     const model = buildPlanet(world)
     assert.deepEqual(buildPlanet(world), model)
-    assert.notDeepEqual(buildPlanet({ ...world, exposeReef: true }), model)
+    const exposed = buildPlanet({ ...world, exposeReef: true })
+    if (world.ocean === 'water') assert.notDeepEqual(exposed, model)
+    else assert.deepEqual(exposed, model)
     worldsSeen.add(ids.join(','))
   }
-  assert.equal(worldsSeen.size, 4)
+  assert.equal(worldsSeen.size, 8)
 })
 
 test('every species works independently of geology and formation frequency', () => {
@@ -142,7 +160,8 @@ test('all displayed specimens have a painted sprite and connected blocks within 
 
 test('the compiled feature columns reproduce the same shapes as the preview on level ground', () => {
   const materials = { upland: 'smooth_basalt', shore: 'blackstone', vein: 'tuff', salt: 'calcite' }
-  for (const type of ['arches', 'spires', 'tables', 'veil_tree', 'halo_fern', 'ember_aloe']) {
+  for (const type of [...Object.keys(formations), ...Object.keys(flora)]) {
+    if (type === 'natural' || type === 'sun_lens') continue
     const files = open(type in formations ? { formation: type } : { plant: type })
     const variants = files[folder + 'feature/' + type + '.json'].features
     assert.equal(variants.length, 2)
@@ -166,5 +185,57 @@ test('the compiled feature columns reproduce the same shapes as the preview on l
         assert.equal(cells.get([x, y, z].join(',')), 'minecraft:' + (materials[material] || material))
       }
     }
+  }
+})
+
+test('atmospheres and clocks work independently of a selected world', () => {
+  const load = 'data/minecraft/tags/function/load.json'
+  const fn = 'data/glass_tide/function/rotation.mcfunction'
+  const times = {
+    rapid: ['resume', 'rate 4'],
+    normal: [],
+    slow: ['resume', 'rate 0.25'],
+    locked: ['set 12600t', 'pause'],
+  }
+  const skies = {
+    clear: [],
+    glow: ['minecraft:end_rod'],
+    spores: ['minecraft:warped_spore', 136],
+    ash: ['minecraft:white_ash', 72],
+  }
+  for (const [cycle, commands] of Object.entries(times)) {
+    for (const [air, [particle, fogEnd]] of Object.entries(skies)) {
+      const files = open({ air, cycle })
+      const { attributes } = files[folder + 'biome/littoral.json']
+      assert.equal(attributes['minecraft:visual/ambient_particles']?.argument[0].particle.type, particle)
+      assert.equal(attributes['minecraft:visual/fog_end_distance'], fogEnd)
+      if (!commands.length) {
+        assert.equal(files[load], undefined)
+        assert.equal(files[fn], undefined)
+      } else {
+        assert.deepEqual(files[load].values, ['glass_tide:rotation'])
+        assert.deepEqual(
+          files[fn].trim().split('\n'),
+          commands.map((c) => 'time of minecraft:overworld ' + c),
+        )
+      }
+    }
+  }
+  for (const invalid of [{ air: 'dust' }, { cycle: 'bad' }, { creatures: 'wrong' }, { ocean: 'ice' }])
+    assert.throws(() => makePlanet(invalid))
+})
+
+test('a lifeless planet keeps rock formations and can be planted without enabling creatures', () => {
+  for (const ocean of ['water', 'dry', 'lava']) {
+    const barren = { ocean, formation: 'helix', growth: 'off', creatures: 'none' }
+    const { features, attributes } = open(barren)[folder + 'biome/littoral.json']
+    assert.deepEqual(features[9], ['glass_tide:helix'])
+    assert.deepEqual(attributes['minecraft:gameplay/natural_mob_spawns'].spawns_by_category, {})
+    assert.deepEqual(buildPlanet(barren), buildPlanet({ ...barren, plant: 'star_lily', glass: 'orange' }))
+    const crystals = { ...barren, plant: 'none', growth: 'dense' }
+    const ids = open(crystals)[folder + 'biome/littoral.json'].features[9]
+    assert.deepEqual(ids, ['glass_tide:helix', 'glass_tide:glass_reed', 'glass_tide:seed_crystal'])
+    assert.notDeepEqual(buildPlanet(crystals), buildPlanet(barren))
+    assert.notDeepEqual(buildPlanet(crystals), buildPlanet({ ...crystals, plant: 'star_lily' }))
   }
 })

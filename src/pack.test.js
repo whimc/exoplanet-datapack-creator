@@ -1,0 +1,170 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { strFromU8, unzipSync } from 'fflate'
+import { defaults, makePlanet, worlds } from './pack.js'
+
+import { buildPlanet, sampleBlocks } from './landscape.js'
+import { flora, formations, frequencies, specimen } from './ecology.js'
+
+function open(options) {
+  const zip = unzipSync(makePlanet(options))
+  return Object.fromEntries(Object.entries(zip).map(([key, value]) => [key, JSON.parse(strFromU8(value))]))
+}
+
+test('all 48 material, glass and growth combinations change world generation', () => {
+  const distinct = new Set()
+  for (const rock of ['basalt', 'ice', 'sandstone', 'end_stone']) {
+    for (const glass of ['cyan', 'magenta', 'orange', 'lime']) {
+      for (const growth of ['sparse', 'normal', 'dense']) {
+        const files = open({ rock, glass, growth })
+        assert.equal(Object.keys(files).length, 13)
+        delete files['pack.mcmeta']
+        distinct.add(JSON.stringify(files))
+
+        const surface = files['data/minecraft/worldgen/material_rule/overworld/surface.json']
+        const materials = new Set()
+        function collect(rule) {
+          if (rule.result_state) materials.add(rule.result_state)
+          if (rule.then_run) collect(rule.then_run)
+          if (rule.sequence) rule.sequence.forEach(collect)
+        }
+        collect(surface)
+        const id = files['data/minecraft/dimension/overworld.json'].generator.biome_source.biome
+        const base = 'data/glass_tide/worldgen/'
+        assert.equal(id, 'glass_tide:littoral')
+        const biome = files[base + 'biome/littoral.json']
+        const features = biome.features[9]
+        assert.equal(features.length, 4)
+        for (const fullName of features) {
+          const name = fullName.split(':')[1]
+          const placement = files[base + 'placed_feature/' + name + '.json']
+          assert.equal(placement.feature, fullName)
+          const root = placement.placement.find((p) => p.predicate?.offset[1] === -1)
+          assert.deepEqual(new Set(root.predicate.blocks), materials)
+          const feature = files[base + 'feature/' + name + '.json']
+          assert.ok(feature)
+          if (name === 'sun_lens' || name === 'glass_reed') {
+            assert.ok(JSON.stringify(feature).includes('minecraft:' + glass + '_stained_glass'))
+          }
+        }
+      }
+    }
+  }
+  assert.equal(distinct.size, 48)
+})
+
+test('colors, title, defaults and input validation', () => {
+  assert.deepEqual(makePlanet(), makePlanet(defaults))
+  const options = { name: 'Iris', sky: '#111222', fog: '#333444', water: '#deadbe' }
+  const files = open(options)
+  const biome = files['data/glass_tide/worldgen/biome/littoral.json']
+  assert.ok(files['pack.mcmeta'].pack.description.includes(options.name))
+  assert.equal(biome.attributes['minecraft:visual/sky_color'], options.sky)
+  assert.equal(biome.attributes['minecraft:visual/fog_color'], options.fog)
+  assert.equal(biome.effects.water_color, options.water)
+  assert.throws(() => makePlanet({ rock: 'coal' }))
+  assert.throws(() => makePlanet({ growth: 'low' }))
+  assert.throws(() => makePlanet({ sky: '#bad' }))
+})
+
+const folder = 'data/glass_tide/worldgen/'
+
+test('each starting world exports its own landforms, canopy and submerged reef', () => {
+  const worldsSeen = new Set()
+  for (const world of worlds) {
+    const files = open(world)
+    const { features } = files[folder + 'biome/littoral.json']
+    const ids = features[9].map((id) => id.split(':')[1])
+    const expected = [world.plant, 'tide_fan', 'glass_reed', 'seed_crystal']
+    if (world.formation !== 'natural') expected.unshift(world.formation)
+    assert.deepEqual(ids, expected)
+    assert.equal(Object.keys(files).length, 5 + ids.length * 2)
+    for (const id of ids) {
+      assert.ok(files[folder + 'feature/' + id + '.json'])
+      assert.equal(files[folder + 'placed_feature/' + id + '.json'].feature, 'glass_tide:' + id)
+    }
+    const model = buildPlanet(world)
+    assert.deepEqual(buildPlanet(world), model)
+    assert.notDeepEqual(buildPlanet({ ...world, exposeReef: true }), model)
+    worldsSeen.add(ids.join(','))
+  }
+  assert.equal(worldsSeen.size, 4)
+})
+
+test('every species works independently of geology and formation frequency', () => {
+  const models = new Set()
+  for (const formation in formations) {
+    for (const plant in flora) {
+      for (const frequency of formation === 'natural' ? ['scattered'] : Object.keys(frequencies)) {
+        const settings = { formation, plant, frequency }
+        const files = open(settings)
+        assert.ok(files[folder + 'feature/' + plant + '.json'])
+        if (formation !== 'natural') {
+          const { placement } = files[folder + 'placed_feature/' + formation + '.json']
+          const { chance, count } = placement[0]
+          assert.equal(count ?? 1 / chance, frequencies[frequency])
+        }
+        // The shape and rate settings must visibly change the sampled landscape.
+        const image = buildPlanet(settings)
+        const signature = image.reduce((acc, c) => (Math.imul(acc, 31) + c) | 0, 0)
+        assert.ok(!models.has(signature), JSON.stringify(settings))
+        models.add(signature)
+      }
+    }
+  }
+  for (const invalid of [{ formation: 'bad' }, { plant: 'bad' }, { frequency: 'bad' }]) {
+    assert.throws(() => makePlanet(invalid))
+  }
+})
+
+test('all displayed specimens have a painted sprite and connected blocks within placement bounds', () => {
+  for (const type of [...Object.keys(formations), ...Object.keys(flora)]) {
+    const sprite = sampleBlocks(type, 'basalt', 'cyan')
+    assert.equal(sprite.filter(Boolean).length, specimen(type).length)
+    for (const variant of [0, 1]) {
+      const shape = specimen(type, variant)
+      const keys = new Set(shape.map(({ x, y, z }) => [x, y, z].join(',')))
+      for (const { x, y, z } of shape) {
+        assert.ok(Math.abs(x) <= 6 && Math.abs(z) <= 6 && y >= 0 && y <= 16)
+      }
+      const root = shape.find((s) => s.y === 0)
+      const stack = [[root.x, root.y, root.z]]
+      while (stack.length) {
+        const [x, y, z] = stack.pop()
+        if (keys.delete([x, y, z].join(','))) {
+          stack.push([x - 1, y, z], [x + 1, y, z], [x, y - 1, z], [x, y + 1, z], [x, y, z - 1], [x, y, z + 1])
+        }
+      }
+      assert.equal(keys.size, 0, type + ' has disconnected voxels')
+    }
+  }
+})
+
+test('the compiled feature columns reproduce the same shapes as the preview on level ground', () => {
+  const materials = { upland: 'smooth_basalt', shore: 'blackstone', vein: 'tuff', salt: 'calcite' }
+  for (const type of ['arches', 'spires', 'tables', 'veil_tree', 'halo_fern', 'ember_aloe']) {
+    const files = open(type in formations ? { formation: type } : { plant: type })
+    const variants = files[folder + 'feature/' + type + '.json'].features
+    assert.equal(variants.length, 2)
+    for (const [variant, { feature, placement }] of variants.entries()) {
+      assert.equal(placement[0].predicate.type, 'minecraft:volume_match')
+      const cells = new Map()
+      for (const column of feature.features) {
+        const { x, y, z } = column.placement[0]
+        let h = y
+        const down = column.feature.direction === 'down'
+        for (const { height, provider } of column.feature.layers) {
+          for (let i = 0; i < height; i++) {
+            if (h >= 0) cells.set([x, h, z].join(','), provider.id)
+            h += down ? -1 : 1
+          }
+        }
+      }
+      const shape = specimen(type, variant)
+      assert.equal(cells.size, shape.length)
+      for (const { x, y, z, material } of shape) {
+        assert.equal(cells.get([x, y, z].join(',')), 'minecraft:' + (materials[material] || material))
+      }
+    }
+  }
+})

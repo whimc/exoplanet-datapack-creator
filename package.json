@@ -1,0 +1,26 @@
+{
+  "name": "exoplanet-datapack-creator",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "node scripts/build.mjs",
+    "example": "node src/build.mjs",
+    "test": "node --test src/pack.test.js",
+    "test:ui": "playwright test"
+  },
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "^5.2.5",
+    "@fontsource/jersey-10": "^5.2.5",
+    "fflate": "0.8.2",
+    "lucide-react": "0.564.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "vite": "^7.3.1"
+  },
+  "license": "MIT"
+}
